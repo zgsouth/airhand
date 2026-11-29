@@ -137,8 +137,7 @@ export interface AccountDevice {
   device_name: string;
   /** 6 位控制码 */
   control_code: string;
-  online: boolean;
-  /** 最后一次心跳（Unix 毫秒） */
+  /** 最后一次登记（Unix 毫秒）。不拿它算"在线"：只有控制台/App 活着时才更新得动 */
   last_seen: number;
 }
 

@@ -6,8 +6,8 @@
 import { type AccountDevice } from "../lib/account";
 import { connectAccountDevice, refreshAccountDevices, registerThisDevice, signOut } from "../lib/actions";
 import { api } from "../lib/api";
-import { fmtCode, relativeTime } from "../lib/devices";
-import { getLang, useT } from "../lib/i18n";
+import { fmtCode } from "../lib/devices";
+import { useT } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { IconLogout, IconMonitor, IconRefresh, IconUser, IconWarn } from "./Icons";
 
@@ -106,28 +106,23 @@ export function AccountDevices({ disabled }: { disabled: boolean }) {
 function AccountDeviceItem({ d, disabled, own }: { d: AccountDevice; disabled: boolean; own: boolean }) {
   const t = useT();
   const title = d.device_name?.trim() || fmtCode(d.control_code);
-  const seen = relativeTime(d.last_seen, Date.now(), getLang() === "zh" ? "zh-CN" : "en");
   return (
     <div
       role="button"
       tabIndex={0}
-      // 离线的也能点：服务器会让连接等着，对方一上线就接上（和"我的设备"里的重连一样）
+      // 没有在线的说法：连不上就让服务器等着，对方一上线就接上（和"我的设备"里的重连一样）
       className={`device-item ${disabled ? "disabled" : ""}`}
-      title={[title, fmtCode(d.control_code), d.online ? t("accountDevices.online") : seen].filter(Boolean).join(" · ")}
+      title={[title, fmtCode(d.control_code)].filter(Boolean).join(" · ")}
       onClick={() => !disabled && void connectAccountDevice(d)}
       onKeyDown={(e) => e.key === "Enter" && !disabled && void connectAccountDevice(d)}
     >
-      <span className={`avatar ${d.online ? "online" : ""}`}>{title.slice(0, 1).toUpperCase()}</span>
+      <span className="avatar">{title.slice(0, 1).toUpperCase()}</span>
       <span className="device-meta">
         <span className="device-name">
           {title}
           {own && <span className="acct-self">{t("accountDevices.thisDevice")}</span>}
         </span>
-        <span className="device-sub">
-          <span className={`dot ${d.online ? "live" : "closed"}`} />
-          {fmtCode(d.control_code)}
-          {d.online ? ` · ${t("accountDevices.online")}` : seen ? ` · ${seen}` : ""}
-        </span>
+        <span className="device-sub">{fmtCode(d.control_code)}</span>
       </span>
       <span className="device-actions">
         <IconMonitor size={14} />

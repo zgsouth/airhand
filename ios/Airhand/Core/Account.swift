@@ -7,8 +7,7 @@ struct AccountDevice: Equatable, Identifiable {
     var name: String
     /// 6 位控制码
     var code: String
-    var online: Bool
-    /// 最后一次心跳（Unix 毫秒）
+    /// 最后一次登记（Unix 毫秒）。不拿它算"在线"：只有 App 活着时才更新得动
     var lastSeen: Double
 
     var id: String { uuid }
@@ -69,7 +68,6 @@ enum AccountAPI {
                 uuid: o.str("device_uuid") ?? "",
                 name: o.str("device_name") ?? "",
                 code: o.str("control_code") ?? "",
-                online: o.bool("online"),
                 lastSeen: o.dbl("last_seen") ?? 0
             )
         }

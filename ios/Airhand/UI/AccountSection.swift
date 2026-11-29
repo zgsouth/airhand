@@ -234,20 +234,13 @@ private struct AccountDeviceRow: View {
         } label: {
             HStack(spacing: 14) {
                 DeviceIcon(os: .unknown, size: 40)
-                    .overlay(alignment: .bottomTrailing) {
-                        Circle()
-                            .fill(device.online ? Theme.good : Theme.faint)
-                            .frame(width: 10, height: 10)
-                            .overlay(Circle().stroke(Theme.card, lineWidth: 2))
-                    }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(device.name.isEmpty ? Code.format(device.code) : device.name)
                         .font(.headline).foregroundStyle(Theme.text).lineLimit(1)
                     if waiting {
                         Text(L.t("device_waiting")).font(.caption).foregroundStyle(Theme.warn)
                     } else {
-                        Text([Code.format(device.code), device.online ? L.t("account_online") : L.t("account_offline")]
-                            .joined(separator: " · "))
+                        Text(Code.format(device.code))
                             .font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
                     }
                 }
@@ -262,8 +255,7 @@ private struct AccountDeviceRow: View {
             }
             .padding(14)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(device.online ? Theme.good.opacity(0.28) : Theme.stroke))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.stroke))
         }
         .buttonStyle(.plain)
     }

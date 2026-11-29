@@ -5,7 +5,7 @@
 Airhand has always been **control-code driven**: a host connects to the relay and gets a 6-digit code, a controller types
 that code to reach it, and "My devices" is just a local list in this computer's `config.toml` — another computer can't see it.
 
-This build adds an **account layer** on top: sign in once and every online device on the same account is listed; one click
+This build adds an **account layer** on top: sign in once and every registered device on the same account is listed; one click
 connects, with the pairing code fetched from the server on demand. Typing control codes still works exactly as before.
 
 ```
@@ -50,7 +50,7 @@ The format must be `http(s)://host:port` with no path.
 ### Account devices
 
 The new-connection tab grows an "Account devices" section above "My devices"
-(`client/src/components/AccountDevices.tsx`): devices, control codes, online state, last seen. One click connects — the
+(`client/src/components/AccountDevices.tsx`): devices and control codes. One click connects — the
 pairing code is fetched at that moment (`GET /device/credential`) and never stored locally. If it can't be fetched (the
 pairing code was rotated, or the stored one is stale) Airhand falls back to its normal flow and asks you for the code.
 
@@ -141,7 +141,9 @@ and a pairing code before it can be dialled.
   `HOST_WITH_CONSOLE` in `client/src-tauri/src/status.rs`), so the values come from the config file instead — the
   computer still appears in the list, marked offline, and becomes connectable once you close the console (tapping it
   waits instead of failing). While not hosting it registers only once: each register refreshes `last_seen`, and
-  refreshing forever would make other devices believe it is online.
+  refreshing forever would make other devices believe it is online. The list shows no online state at all: the
+  record only refreshes while the console is alive, so deriving "online" from it is always wrong (window closed reads
+  as offline, yet the host is running and connects fine).
 - **iOS**: the phone only has a control code after "Share this device" has run a broadcast at least once. A phone
   that never shared has no identity to register, and the UI says so.
 
