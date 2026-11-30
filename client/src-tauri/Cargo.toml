@@ -48,6 +48,9 @@ fast_image_resize = "6"
 opus = "0.4"
 
 [target.'cfg(windows)'.dependencies]
+# 账号登录态（account.json）放用户的 %APPDATA%\Airhand：config.toml 在安装目录里，
+# 给所有用户安装时那个目录属于 SYSTEM，用户写不了（见 src/account.rs）
+dirs = "7"
 # 从本机 Steam 的安装目录或自解压 ZIP 读取虚拟麦克风驱动
 winreg = "0.56"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
