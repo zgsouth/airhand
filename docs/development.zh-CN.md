@@ -14,7 +14,6 @@ cargo test -p airhand-link --no-default-features
 # 需要 nightly 和 cargo-fuzz
 cargo +nightly fuzz run signal    # 还有 hello、session_header
 
-# web/：网页控制台（WebSocket 协议、访问密码、HTTPS 证书）
 cargo test
 
 # client/：界面（抖动缓冲和音画同步仿真、H.264 格式转换、界面文案）
@@ -91,6 +90,9 @@ node scripts/measure-avsync.mjs <控制码> [配对码]
 cargo run --release --example headless_host
 # client/src-tauri/：编码性能测试（抓真实屏幕，对比各编码器）
 cargo run --release --example encode_bench
+# macOS：远程控制时暂停隔空投送的组件（src/awdl/helper.c，以 root 运行）的日志。暂停着的时候 `ifconfig awdl0` 的 flags 里没有 UP
+# （cargo test --lib awdl 以普通用户运行编译进来的组件，只检查协议：不是 root 关不上 awdl0）
+log stream --predicate 'subsystem == "app.airhand.awdl"' --level debug
 ```
 
 测画面流畅度或音画同步时请用 release 构建：被控端回退到 CPU 缩放时，调试构建从 4K 缩到 1080p 每帧可能要约 0.5 秒。
@@ -107,17 +109,6 @@ target\release\airhand.exe --uninstall     # 删除服务和开机启动项
 ```
 
 服务和被控端的日志用 `OutputDebugString` 输出：以管理员身份运行 Sysinternals 的 DebugView，勾选 Capture → Capture Global Win32。要改日志级别，在 `HKLM\SYSTEM\CurrentControlSet\Services\Airhand` 下新建多字符串值 `Environment`，写入 `AIRHAND_LOG=debug`，然后重启服务。服务装着的时候，从别处启动的调试构建仍然在自己的进程里运行被控端（有自己的 `config.toml` 和控制码）。
-
-## 网页控制台
-
-```bash
-# 先构建界面，再在 web/ 里启动服务（默认连接 127.0.0.1:4433 的服务器，网页取自 ../client/dist），浏览器打开 http://localhost:8080
-(cd client && npm run build)
-cd web && cargo run
-# 修改界面时：在 client/ 里 npm run dev，浏览器打开 http://localhost:1420（/ws 会转给 8080 端口上的 airhand-web）
-```
-
-`crates/airhand-link/src/console.rs` 开头写了控制台和控制端服务之间的 WebSocket 协议（桌面版和浏览器一样）。
 
 ## Linux / WSL
 

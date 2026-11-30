@@ -13,7 +13,7 @@ Airhand is a **high-performance, low-latency** remote desktop: the screen is enc
 The same program is both the **host** (the device being controlled) and the **controller** (the device you control it from). The two sides meet through a **relay server** that you deploy yourself. It's small, and Docker Compose deploys it with one command. Enter the other side's 6-digit **control code** to connect.
 
 > [!NOTE]
-> **Work in progress (0.4.0).** Build the relay, clients and web service from the same v10 revision; earlier builds cannot be mixed. Video uses one QUIC stream per frame. [Protocol versions](docs/development.md#protocol-versions)
+> **Work in progress (0.4.1).** Build the relay, clients and web service from the same v10 revision; earlier builds cannot be mixed. Video uses one QUIC stream per frame. [Protocol versions](docs/development.md#protocol-versions)
 
 ## Performance
 
@@ -35,10 +35,10 @@ See [How it works → Video](docs/architecture.md#video) for details.
 
 - **Windows system service**: the lock screen, the sign-in screen and UAC prompts can be seen and controlled, and the computer can be reached after boot, before anyone signs in
 - **Works with the monitor off** (Windows): when the host's monitor is switched off (or there's none), a virtual display fills in automatically; while a controller is connected the screen doesn't turn off and the computer doesn't sleep. On a Mac the same goes for a closed laptop lid (on a power adapter) or a Mac mini with no display
+- **Smooth on a Mac's Wi-Fi** (macOS): AirDrop's Wi-Fi peer-to-peer link (AWDL) keeps borrowing a Mac's wireless card, which makes remote control over Wi-Fi stutter now and then. The controller says so when it happens, and an option in the menu pauses AWDL while a remote session runs on Wi-Fi (as host or controller) and resumes it afterwards
 - **Privacy mode** (Windows, macOS): with one click the remote computer's monitors all go blank and its keyboard and mouse stop working, so only you can see and control it; it ends by itself after you disconnect, with the remote screen locked first
 - **Fixed control codes**: they survive restarts, upgrades and even server restarts until you change them yourself
 - **Console**: browser-style tabs to control several computers at once, plus a multi-screen overview to watch them all. Computers you've connected to are saved and reconnect with one click; if one is offline, it connects as soon as it comes back
-- **Web console**: the controller can also run in Docker and be used from a browser, with nothing to install on the computer you control from
 - **Android**: control computers and phones from a phone as a trackpad or touchscreen, or share your own screen to get help (a device needs the pairing code shown on the phone the first time, and you're notified whenever one connects); watch on a TV with the remote
 - **iPhone / iPad**: the same remote control as on Android (trackpad / touch gestures, keyboard, mouse with pointer lock on iPad, game controls), or share the screen through the system screen broadcast (view only: iOS doesn't let apps be controlled)
 - **Audio**: the host's system audio plays on the controller (Opus + adaptive jitter buffer), with optional A/V sync for watching videos. The other way, the controller can send its microphone to meeting apps and voice typing on Windows, macOS 14.2+ and Linux (PipeWire) hosts. Mac and Linux hosts publish **Airhand Microphone** while forwarding is on
@@ -57,7 +57,6 @@ See [How it works → Video](docs/architecture.md#video) for details.
 | Android 7+ phones / tablets | ✅ | ✅ | Can only be watched until the accessibility service is turned on; the controller connects to one device at a time |
 | Android TV / Google TV | — | View only | Operated entirely with the remote |
 | iOS / iPadOS 17+ | View only | ✅ | Sharing uses the system screen broadcast; iOS doesn't allow controlling the device |
-| Browser (web console) | — | ✅ | Chrome / Edge, Safari 16.4+, Firefox 130+ |
 
 See [Known limitations](docs/limitations.md) for platform-specific caveats.
 
@@ -67,7 +66,7 @@ See [Known limitations](docs/limitations.md) for platform-specific caveats.
 flowchart LR
     host["Host<br>Windows / macOS / Linux / Android / iOS"]
     relay["Relay server<br>airhand-server (Docker)"]
-    ctrl["Controller<br>desktop console / web console / Android / iOS"]
+    ctrl["Controller<br>desktop console / Android / iOS"]
     host <-->|"QUIC · UDP 4433"| relay
     relay <-->|"QUIC · UDP 4433"| ctrl
     host -. "direct (when possible)" .- ctrl
@@ -135,23 +134,12 @@ The server address and fingerprint can also be changed later in [`config.toml`](
 
 The full guide is in [Usage](docs/usage.md).
 
-### Without installing a client: the web console
-
-Start the web console on any machine with Docker and use it from a browser:
-
-```bash
-cd web
-AIRHAND_SERVER=relay.example.com:4433 AIRHAND_SERVER_FP=<fingerprint> docker compose up -d
-```
-
-Open `http://localhost:8080` on that machine, or `https://<its address>:8080` from other computers. For the access password, the HTTPS certificate and reverse proxies, see [Deployment → Web console](docs/deploy.md#web-console-docker).
-
 ## Documentation
 
 | Document | Contents |
 |---|---|
 | [Usage](docs/usage.md) | Host, Windows installation, configuration file, uninstalling, console, quality, language |
-| [Deployment](docs/deploy.md) | Relay server settings, web console, reverse proxies |
+| [Deployment](docs/deploy.md) | Relay server settings, reverse proxies |
 | [Account](docs/account.md) | Signing in, account device list, self-registration, the account-api server |
 | [Android](docs/android.md) | Controlling from a phone, sharing the phone, gestures, TVs |
 | [iOS](docs/ios.md) | iPhone / iPad: controlling, sharing the screen, building the IPA |
@@ -164,7 +152,7 @@ Open `http://localhost:8080` on that machine, or `https://<its address>:8080` fr
 ## Security notes
 
 - Everything runs over TLS 1.3 (QUIC), and clients verify the server by its certificate fingerprint. A client built without a fingerprint remembers the server's certificate on its first connection and refuses a different one later, so only that first connection is unprotected; pin the fingerprint for releases
-- **End-to-end encryption**: the picture, sound, keyboard and mouse input and the clipboard are encrypted between the host and the controller, so the relay server can neither read nor alter them; it only knows who connected to whom, when, and how much traffic flowed. The web console is where end-to-end encryption ends, so the machine running it can see the picture
+- **End-to-end encryption**: the picture, sound, keyboard and mouse input and the clipboard are encrypted between the host and the controller, so the relay server can neither read nor alter them; it only knows who connected to whom, when, and how much traffic flowed.
 - **Control code + pairing code**: the server knows every control code, so the first connection also needs the pairing code from the host's tray (it never goes through the server, and pairing pauses after 5 wrong codes); the host then remembers that controller. The Windows host runs as SYSTEM, so whoever can connect controls the computer with administrator rights; the host's tray always shows who is connected and lets you disconnect them or change the control code or pairing code
 
 See [Security](docs/security.md) for details.
@@ -175,8 +163,7 @@ See [Security](docs/security.md) for details.
 |---|---|
 | `crates/` | The protocol (`airhand-proto`), the client-to-relay link (`airhand-link`) and the phone core shared by Android and iOS (`airhand-mobile`) |
 | `server/` | Relay server |
-| `web/` | Web console service |
-| `client/` | Desktop client: Tauri (Rust) + React UI, which the web console uses too |
+| `client/` | Desktop client: Tauri (Rust) + React UI |
 | `android/` | Android app (Kotlin + Jetpack Compose) and its JNI wrapper of the phone core |
 | `ios/` | iOS / iPadOS app (SwiftUI + UIKit), screen broadcast extension and the C ABI wrapper of the phone core |
 

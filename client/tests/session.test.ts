@@ -87,7 +87,7 @@ function sessionHarness(connect?: (code: string, resume: any, opts: any) => Prom
     view: { setSync() {}, setAudio() {}, setLayout() {}, dispose() {}, addCanvas() {} }, frames: [{ w: 16, h: 9 }],
     input: { reset() {} },
     cursorSlots: new Map(), resume: null, hostKey: null, safety: null, pairing: null,
-    onlineAt: -1, attemptAt: 0, retries: 0,
+    onlineAt: -1, attemptAt: 0, retries: 0, dismissedTips: new Set(),
     emit() {}, syncAudio() {}, syncMic() {}, applySyncState() {}, onConnected() { calls.push("connected"); },
   });
   return { session, calls, timers, store: storeState, event: (ev: any) => sink(ev), resolve: () => resolve({ sid: 7, resume: [], hostName: "host", hostOs: "Android" }) };
@@ -303,6 +303,95 @@ test("画面增强：只给正在操作的会话，关着时不发显示区域�
   Object.assign(s, { interactive: true, scaleMode: "native" });
   s.layout();
   assert.deepEqual(plain(layouts.at(-1)), [null, "medium"]);
+});
+
+test("720p 本地放大保留可见区域中心，不要求被控端改传 4K", () => {
+  const h = sessionHarness();
+  const s = h.session;
+  const style: any = {};
+  const host: any = {
+    scrollLeft: 0, scrollTop: 0, classList: { toggle() {} },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1200, height: 800 }),
+  };
+  const size = (v: string | undefined) => parseFloat(v ?? "0") || 0;
+  const screen: any = {
+    style,
+    getBoundingClientRect: () => {
+      const width = size(style.width), height = size(style.height);
+      return {
+        left: width > 1200 ? -host.scrollLeft : (1200 - width) / 2,
+        top: height > 800 ? -host.scrollTop : (800 - height) / 2,
+        width, height,
+      };
+    },
+  };
+  Object.assign(s, {
+    sid: 7, scaleMode: "native", zoom: 1, interactive: true, hostEl: host, screen,
+    frames: [{ w: 1152, h: 720 }],
+    displays: [{ index: 0, name: "A", width: 3456, height: 2160 }],
+    settings: { fps: 30, bitrateKbps: 1200, maxShort: 720, adaptive: true, codec: "h264" },
+    applyCursor() {},
+  });
+  s.layout();
+  assert.equal(style.width, "1152px");
+  s.setScaleMode("native", 3);
+  assert.equal(style.width, "3456px");
+  assert.equal(style.height, "2160px");
+  assert.equal(host.scrollLeft, 1128);
+  assert.equal(host.scrollTop, 680);
+  assert.deepEqual(plain(s.wantedView()), [{ display: 0, maxShort: 0 }]);
+  assert.equal(s.settings.maxShort, 720);
+  assert.equal(h.calls.some((c) => c[0] === "settings"), false);
+  s.setScaleMode("fit");
+  assert.equal(host.scrollLeft, 0);
+  assert.equal(host.scrollTop, 0);
+});
+
+test("多屏本地放大：每一路按放大后的位置摆、相邻的正好接上；放大时不按窗口限制每一路的分辨率", () => {
+  const h = sessionHarness();
+  const s = h.session;
+  // 左边 1080p、右边 1280×1024，底边对齐
+  const displays = [
+    { index: 0, name: "A", x: 0, y: 0, width: 1920, height: 1080, primary: true },
+    { index: 1, name: "B", x: 1920, y: 56, width: 1280, height: 1024, primary: false },
+  ];
+  Object.assign(s, { sid: 7, scaleMode: "fit", zoom: 1, interactive: true, viewport: { w: 2880, h: 1080 }, emit() {}, releaseAll() {} });
+  s.onEvent({ type: "hello", hostname: "pc", os: "Windows", version: "1", displays, current: 0, shown: [0], maxStreams: 4,
+    codecs: ["h264"], platform: "windows", touch: false, actions: [] });
+  s.setAllDisplays(true);
+  s.onEvent({ type: "displays", displays, current: 0, shown: [0, 1] });
+  s.hostEl = { getBoundingClientRect: () => ({ width: 2880, height: 1080 }), classList: { toggle() {} } };
+  s.frames = [{ w: 1920, h: 1080 }, { w: 1280, h: 1024 }];
+  s.applyCursor = () => {};
+
+  s.setScaleMode("native", 1.5);
+  assert.equal(s.screen.style.width, "4800px");
+  assert.equal(s.screen.style.height, "1620px");
+  const [a, b] = s.canvases.map((c: any) => plain(c.getBoundingClientRect()));
+  assert.deepEqual(a, { left: 0, top: 0, width: 2880, height: 1620 });
+  assert.deepEqual(b, { left: 2880, top: 84, width: 1920, height: 1536 });
+  assert.deepEqual(plain(s.wantedView()), [{ display: 0, maxShort: 0 }, { display: 1, maxShort: 0 }]);
+
+  // 回到适应窗口：缩进窗口里，又按显示区域限制分辨率
+  s.setScaleMode("fit");
+  assert.equal(s.screen.style.width, "2880px");
+  assert.ok(s.wantedView().every((v: any) => v.maxShort > 0));
+});
+
+test("本地放大的倍率夹在 1 和最大一档之间，不是数的当 1，适应窗口时不放大", () => {
+  const s = sessionHarness().session;
+  Object.assign(s, { scaleMode: "fit", zoom: 1, interactive: true, hostEl: null });
+  const state = () => [s.scaleMode, s.zoom];
+  s.setScaleMode("native", 99);
+  assert.deepEqual(state(), ["native", 4]);
+  s.setScaleMode("native", NaN);
+  assert.deepEqual(state(), ["native", 1]);
+  s.setScaleMode("native", 2);
+  s.setScaleMode("native", 0.2);
+  assert.deepEqual(state(), ["native", 1]);
+  s.setScaleMode("native", 3);
+  s.setScaleMode("fit", 3);
+  assert.deepEqual(state(), ["fit", 1]);
 });
 
 const granted = { sid: 7, resume: [9], hostName: "host", hostOs: "Windows", hostKey: "ab".repeat(32), safety: "123-456" };
@@ -649,4 +738,54 @@ test("stale completion cannot finish a newer attempt", () => {
   assert.equal(attempt.attempting, true);
   attempt.finish(current);
   assert.equal(attempt.attempting, false);
+});
+
+test("对方 Mac 走 Wi-Fi 的提示：不盖住别的提示，撤下时只撤自己，关掉过就不再提示", () => {
+  const h = sessionHarness();
+  const s = h.session;
+  const awdl = (active: boolean) => s.onEvent({ type: "notice", notice: { kind: "awdl", active } });
+  s.notice = null;
+  awdl(true);
+  assert.equal(s.notice?.kind, "awdl");
+  // 对方插上了网线 / 暂停了 AWDL
+  awdl(false);
+  assert.equal(s.notice, null);
+  // 正显示着别的提示：不盖住它，撤下时也不动它
+  s.onEvent({ type: "notice", notice: { kind: "missingPermissions", screen: false, input: true } });
+  awdl(true);
+  assert.equal(s.notice?.kind, "missingPermissions");
+  awdl(false);
+  assert.equal(s.notice?.kind, "missingPermissions");
+  s.dismissNotice();
+  // 关掉了它：这个标签页里不再提示（重连之后对方会再说一遍）
+  awdl(true);
+  assert.equal(s.notice?.kind, "awdl");
+  s.dismissNotice();
+  awdl(false);
+  awdl(true);
+  assert.equal(s.notice, null);
+  // 别的提示照常显示
+  s.onEvent({ type: "notice", notice: { kind: "noDisplays" } });
+  assert.equal(s.notice?.kind, "noDisplays");
+});
+
+test("对方电脑被标记成 Windows To Go 的提示：不盖住别的提示，关掉过就不再提示，和 Wi-Fi 的提示各管各的", () => {
+  const h = sessionHarness();
+  const s = h.session;
+  const wtg = () => s.onEvent({ type: "notice", notice: { kind: "windowsToGo" } });
+  s.notice = null;
+  wtg();
+  assert.equal(s.notice?.kind, "windowsToGo");
+  s.dismissNotice();
+  // 关掉了：重连时对方再说一遍也不再提示
+  wtg();
+  assert.equal(s.notice, null);
+  // 关掉它不影响 Wi-Fi 的提示
+  s.onEvent({ type: "notice", notice: { kind: "awdl", active: true } });
+  assert.equal(s.notice?.kind, "awdl");
+  // 正显示着别的提示：不盖住它
+  const other = sessionHarness().session;
+  other.onEvent({ type: "notice", notice: { kind: "noDisplays" } });
+  other.onEvent({ type: "notice", notice: { kind: "windowsToGo" } });
+  assert.equal(other.notice?.kind, "noDisplays");
 });

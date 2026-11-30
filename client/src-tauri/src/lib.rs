@@ -10,11 +10,15 @@
 //! * 配置和数据只有一个 `config.toml`（见 [`config`]）：服务器设置、本机的控制码、控制台的"我的设备"
 //!   （见 [`devices`]）。Windows 在安装目录，macOS 在 `~/Library/Application Support/app.airhand.client/`，
 //!   Linux 在 `~/.config/airhand/`；被删掉了会自动重新生成。其余运行时产生的文件退出时删除（见 [`ephemeral`]）；
-//! * 界面支持中文 / 英文，默认跟随系统语言，选过的记在 `config.toml` 里（见 [`i18n`]）。
+//! * 界面支持中文 / 英文，默认跟随系统语言，选过的记在 `config.toml` 里（见 [`i18n`]）；
+//! * macOS 可以在远程控制时暂停 AWDL（隔空投送等用的 Wi-Fi 直连），走 Wi-Fi 时不再周期性地卡顿（见 `awdl`）。
 
 // 最先声明：其它模块都要用到 `tr!`
 #[macro_use]
 mod i18n;
+mod account;
+#[cfg(target_os = "macos")]
+mod awdl;
 mod clipboard;
 mod clipfiles;
 mod config;
@@ -27,6 +31,7 @@ mod fullscreen;
 pub mod host;
 #[cfg(target_os = "macos")]
 mod login_item;
+mod pointer;
 mod popout;
 mod single_instance;
 pub mod status;
@@ -474,6 +479,14 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
             app.state::<AppState>().hub.send_modify(|_| {});
         }
         #[cfg(target_os = "macos")]
+        "pause_awdl" => {
+            awdl::toggle(app);
+            // 勾选项被点击时系统会自动翻转勾选状态：先按原来的设置重建菜单，改好了再刷新
+            app.state::<AppState>().hub.send_modify(|_| {});
+        }
+        #[cfg(target_os = "macos")]
+        "repair_awdl" => awdl::repair(app),
+        #[cfg(target_os = "macos")]
         "receive_files" => {
             let handle = app.clone();
             let _ = app.run_on_main_thread(move || clipfiles::macos::choose(&handle));
@@ -643,6 +656,35 @@ async fn host_identity(state: tauri::State<'_, AppState>) -> Result<HostIdentity
     Ok(HostIdentity { code, pairing, name, hosting })
 }
 
+/// 上次登录的账号（没有就是 `None`：控制台显示登录页）。
+///
+/// 控制台窗口是隐私模式建的，WebView 不落盘，`localStorage` 里的 token 每次启动都会丢，
+/// 所以登录态存在 Rust 这边（见 [`account`]）。控制台一打开就来读它，读到了直接进控制台。
+#[tauri::command]
+async fn account_session() -> Option<account::Session> {
+    tauri::async_runtime::spawn_blocking(account::load)
+        .await
+        .unwrap_or_default()
+}
+
+/// 登录成功：记下这次的登录态，下次打开控制台不用再登录
+#[tauri::command]
+async fn account_session_save(session: account::Session) -> Result<(), Problem> {
+    tauri::async_runtime::spawn_blocking(move || account::save(&session))
+        .await
+        .map_err(Problem::failed)?
+        .map_err(|e| Problem::failed(format!("{e:#}")))
+}
+
+/// 退出登录：删掉记下的登录态
+#[tauri::command]
+async fn account_session_clear() -> Result<(), Problem> {
+    tauri::async_runtime::spawn_blocking(account::clear)
+        .await
+        .map_err(Problem::failed)?
+        .map_err(|e| Problem::failed(format!("{e:#}")))
+}
+
 /// 控制台切换界面语言
 #[tauri::command]
 fn set_language(app: AppHandle, lang: Lang) {
@@ -676,6 +718,12 @@ fn set_fullscreen(window: tauri::WebviewWindow, on: bool) -> Result<(), Problem>
 #[tauri::command]
 fn window_fullscreen(window: tauri::WebviewWindow) -> Result<bool, Problem> {
     fullscreen::is_on(&window).map_err(Problem::failed)
+}
+
+/// 把系统指针移到控制台网页里的 (x, y)（物理像素）。移不了时返回错误，界面改为持续滚动（见 [`pointer`]）
+#[tauri::command]
+fn warp_pointer(window: tauri::WebviewWindow, x: f64, y: f64) -> Result<(), Problem> {
+    pointer::warp(&window, x, y).map_err(|e| Problem::failed(format!("{e:#}")))
 }
 
 /// 弹出窗口进入 / 退出全屏（控制台调用，按 label 找窗口，见 [`popout`]）
@@ -731,6 +779,11 @@ pub fn run() {
     // Windows：安装包和服务管理器用的命令行（--install、--service、--agent……）
     #[cfg(windows)]
     if let Some(code) = winsvc::cli() {
+        std::process::exit(code);
+    }
+    // macOS：被控端起来看、换补屏的虚拟显示器的模式的子进程（见 host::virtual_display）
+    #[cfg(target_os = "macos")]
+    if let Some(code) = host::virtual_display::cli() {
         std::process::exit(code);
     }
     init_logging();
@@ -798,6 +851,8 @@ pub fn run() {
     hub.send_modify(|s| s.user_autostart = user_autostart);
     #[cfg(target_os = "macos")]
     clipfiles::macos::init(&hub);
+    #[cfg(target_os = "macos")]
+    awdl::init(&hub);
     let app = tauri::Builder::default()
         .manage(AppState {
             hub: hub.clone(),
@@ -820,6 +875,7 @@ pub fn run() {
             clipboard_text,
             set_fullscreen,
             window_fullscreen,
+            warp_pointer,
             popout_set_fullscreen,
             popout_fullscreen,
             popout_focus,
@@ -828,6 +884,9 @@ pub fn run() {
             devices_load,
             devices_save,
             host_identity,
+            account_session,
+            account_session_save,
+            account_session_clear,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

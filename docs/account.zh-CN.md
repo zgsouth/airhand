@@ -35,7 +35,16 @@ Airhand 原本是**控制码驱动**的：被控端连上中转服务器后拿�
 ### 登录页
 
 没登录时整个窗口就是登录页（`client/src/components/LoginView.tsx`）：账号、密码、服务器地址。
-登录成功后 token 存在 WebView 的 localStorage 里，下次打开直接进控制台；**token 不会过期**，只有"退出登录"（设置菜单里）才删。
+登录成功后 token 会交给 Rust 存一份（和 `config.toml` 同目录的 `account.json`，Windows 上是 `%APPDATA%\Airhand\`），
+下次打开直接进控制台；**token 不会过期**，只有“退出登录”（设置菜单里）才删。
+
+为什么不放在 localStorage：控制台窗口是隐私模式建的（`WebviewWindowBuilder::incognito(true)`，见
+`client/src-tauri/src/lib.rs`），WebView 不往磁盘上写任何网页数据——这是“关掉控制台之后本机不留痕迹”的一部分，
+代价是 localStorage 每次启动都是空的。所以登录态由 Rust 存（`client/src-tauri/src/account.rs`），
+控制台启动时（`client/src/main.tsx`）先读回来再渲染界面，不会先闪一下登录页。
+
+只给**控制端**用：被控端不打开控制台，也不读这个文件。文件里还有本机的 `uuid`——不存的话每次启动都是新的，
+服务器上同一台机器会被登记成好几条（服务端能按控制码去重，但没必要折腾）。
 
 服务器地址的来源，优先级从高到低：
 
@@ -101,7 +110,6 @@ Refused to connect ... violates Content Security Policy directive "connect-src .
 构建期根本不知道最终会连哪个 host。代价是这个窗口可以请求任意 http/https 地址——
 对一个自托管的远控工具来说可以接受，但别在里面加载第三方网页。
 
-网页控制台（浏览器打开）不受这条影响，`index.html` 里没有 CSP meta。
 
 ## 明文 HTTP 的三个坑
 

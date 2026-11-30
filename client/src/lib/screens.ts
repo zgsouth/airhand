@@ -40,15 +40,15 @@ export function placeDisplays(ds: Placed[]): Rect[] {
 }
 
 /**
- * 摆好的几块（`placed`，对方的像素）放进 `area`（设备像素；null = 原始大小：对方的一个像素是一个设备像素）里：
+ * 摆好的几块（`placed`，对方的像素）放进 `area`（设备像素；null = 原始大小：对方的一个像素是 `zoom` 个设备像素，1 就是 1:1，大于 1 是本地放大）里：
  * 整体等比缩放，每一块的边按缩放后的位置四舍五入到整数设备像素，相邻的两块正好接上、不留缝也不重叠。
  * 返回每一块（相对整体的左上角，设备像素）、整体的大小和缩放比例
  */
-export function layoutTiles(placed: Rect[], area: { w: number; h: number } | null): { tiles: Rect[]; w: number; h: number; scale: number } {
+export function layoutTiles(placed: Rect[], area: { w: number; h: number } | null, zoom = 1): { tiles: Rect[]; w: number; h: number; scale: number } {
   if (placed.length === 0) return { tiles: [], w: 0, h: 0, scale: 1 };
   const bw = Math.max(...placed.map((r) => r.x + r.w));
   const bh = Math.max(...placed.map((r) => r.y + r.h));
-  const scale = area && area.w > 0 && area.h > 0 ? Math.min(area.w / bw, area.h / bh) : 1;
+  const scale = area && area.w > 0 && area.h > 0 ? Math.min(area.w / bw, area.h / bh) : zoom;
   const at = (v: number) => Math.round(v * scale);
   const tiles = placed.map((r) => {
     const x = at(r.x);

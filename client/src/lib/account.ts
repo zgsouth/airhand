@@ -141,7 +141,7 @@ export interface AccountDevice {
   last_seen: number;
 }
 
-/** 登录：成功就把 token 和用户名记下来（之后 api 带 Bearer） */
+/** 登录：成功就把 token 和用户名记下来（之后 api 带 Bearer），并让 Rust 那边也存一份 */
 export async function login(username: string, password: string): Promise<string> {
   const r = await call<{ token?: string }>("/auth/login", {
     method: "POST",
@@ -151,13 +151,70 @@ export async function login(username: string, password: string): Promise<string>
   if (!r?.token) throw new AccountError("server", "login returned no token");
   write(TOKEN_KEY, r.token);
   write(USER_KEY, username);
+  await persistSession();
   return r.token;
 }
 
-/** 退出登录：删掉本地的 token（服务器没有会话，不用通知） */
+/** 退出登录：删掉本地的 token（服务器没有会话，不用通知），Rust 那边记着的也删掉 */
 export function logout() {
   write(TOKEN_KEY, null);
   write(USER_KEY, null);
+  if (isTauri()) void invoke("account_session_clear").catch((e) => console.warn("can't forget the account session", e));
+}
+
+// ───────────────────────── 记住登录（桌面版） ─────────────────────────
+
+/**
+ * Rust 那边存着的登录态（见 client/src-tauri/src/account.rs）。
+ * 控制台窗口是隐私模式建的：WebView 不落盘任何网页数据，localStorage 里的 token 每次启动都会丢，
+ * 所以"上次登录过"这件事只能由 Rust 记着。网页版没有这个东西（浏览器的 localStorage 自己会保存）
+ */
+interface Session {
+  base: string;
+  token: string;
+  user: string;
+  uuid: string;
+}
+
+/**
+ * 把当前的登录态交给 Rust 存下来（登录成功后调用）。存不进去也不影响这次登录，只是下次还要再登
+ */
+async function persistSession(): Promise<void> {
+  if (!isTauri()) return;
+  const base = baseUrl();
+  const tok = token();
+  const user = currentUser();
+  if (!base || !tok || !user) return;
+  try {
+    await invoke("account_session_save", { session: { base, token: tok, user, uuid: deviceUuid() } });
+  } catch (e) {
+    // 存不了（例如配置文件只读）：只在这次有效
+    console.warn("can't remember the account session", e);
+  }
+}
+
+/**
+ * 启动时恢复上次的登录态，返回登录的用户名（没有就是 null）。
+ *
+ * 桌面版从 Rust 读，网页版看 localStorage（浏览器自己会保存）。恢复之后 localStorage 里也有一份，
+ * 这次运行里所有同步的 `token()` / `loggedIn()` 照旧能用。
+ * 顺带把 uuid 也恢复回来：不然每次启动都是新 uuid，服务器上同一台机器会被登记成好几条。
+ */
+export async function restoreSession(): Promise<string | null> {
+  if (!isTauri()) return loggedIn() ? currentUser() : null;
+  let s: Session | null = null;
+  try {
+    s = await invoke<Session | null>("account_session");
+  } catch (e) {
+    console.warn("can't read the saved account session", e);
+    return null;
+  }
+  if (!s?.token || !s.base || !s.user) return null;
+  write(TOKEN_KEY, s.token);
+  write(BASE_KEY, s.base);
+  write(USER_KEY, s.user);
+  if (s.uuid) write(UUID_KEY, s.uuid);
+  return s.user;
 }
 
 /** 同账号的设备列表 */

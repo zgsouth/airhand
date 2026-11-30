@@ -35,8 +35,17 @@ or the end-to-end encryption: sessions stay encrypted between the two devices an
 ### Sign-in page
 
 Without a token the whole window is the sign-in page (`client/src/components/LoginView.tsx`): account, password, server.
-The token is kept in the webview's localStorage, so the next launch goes straight to the console. **It never expires**;
-only "Sign out" (in the settings menu) removes it.
+The token is handed to Rust, which keeps it in `account.json` next to `config.toml` (`%APPDATA%\Airhand\` on
+Windows), so the next launch goes straight to the console. **It never expires**; only "Sign out" (in the settings menu)
+removes it.
+
+Why not localStorage: the console window is built in private mode (`WebviewWindowBuilder::incognito(true)`, see
+`client/src-tauri/src/lib.rs`), and a private WebView writes no website data to disk — that is part of "closing the
+console leaves nothing behind", and the price is an empty localStorage on every launch. So Rust keeps the session
+(`client/src-tauri/src/account.rs`) and the console reads it back before rendering (`client/src/main.tsx`), so the
+sign-in page doesn't flash. Only the **controller** reads it: the host never opens the console. The file also holds
+this computer's `uuid`; without it every launch would register a new one and the server would list the same machine
+several times (it collapses them by control code, but there is no reason to make it work for it).
 
 Where the server address comes from, highest priority first:
 

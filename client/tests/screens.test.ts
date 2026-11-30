@@ -40,6 +40,22 @@ test("摆好的几块整体等比缩放进显示区域，边对齐到整数设�
   assert.deepEqual(layoutTiles([], { w: 10, h: 10 }).tiles, []);
 });
 
+test("本地放大：整体按倍数放大，每一块的边按放大后的位置取整、相邻的仍然正好接上；有显示区域时不看倍数", () => {
+  // 边放大后落在半个像素上（1367 × 2.5 = 3417.5，769 × 2.5 = 1922.5）：左右两块各自取整也不能留缝
+  const placed = placeDisplays([d(0, 0, 1367, 769), d(1367, 101, 1921, 1081)]);
+  const zoomed = layoutTiles(placed, null, 2.5);
+  assert.equal(zoomed.scale, 2.5);
+  assert.deepEqual([zoomed.w, zoomed.h], [8220, 2955]);
+  assert.deepEqual(zoomed.tiles, [
+    { x: 0, y: 0, w: 3418, h: 1923 },
+    { x: 3418, y: 253, w: 4802, h: 2702 },
+  ]);
+  // 1 倍和不给倍数一样
+  assert.deepEqual(layoutTiles(placed, null, 1), layoutTiles(placed, null));
+  // 有显示区域：按显示区域缩放，不看倍数
+  assert.equal(layoutTiles(placed, { w: 1000, h: 1000 }, 3).scale, 1000 / 3288);
+});
+
 test("指针落在哪一路画面上：里面就是它，缝里、外面时找最近的一块，坐标夹在 0..1", () => {
   const rects = [
     { left: 0, top: 0, width: 100, height: 100 },

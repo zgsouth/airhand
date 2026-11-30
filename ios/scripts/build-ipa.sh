@@ -31,7 +31,8 @@ if [ -n "${TEAM_ID:-}" ]; then
   xcodebuild -project Airhand.xcodeproj -scheme Airhand -configuration Release -sdk iphoneos \
     -destination 'generic/platform=iOS' -archivePath build/Airhand.xcarchive \
     DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" \
-    AIRHAND_SERVER="$SERVER" AIRHAND_SERVER_FP="$FP" AIRHAND_ACCOUNT_API="$ACCOUNT" -allowProvisioningUpdates archive 2>&1 | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)"
+    AIRHAND_SERVER="$SERVER" AIRHAND_SERVER_FP="$FP" \
+    AIRHAND_ACCOUNT_API="$ACCOUNT" -allowProvisioningUpdates archive 2>&1 | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)"
   cat > build/ExportOptions.plist <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -51,7 +52,8 @@ rm -rf build/dd-release build/Payload build/Airhand.ipa
 xcodebuild -project Airhand.xcodeproj -scheme Airhand -configuration Release -sdk iphoneos \
   -destination 'generic/platform=iOS' -derivedDataPath build/dd-release \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-  AIRHAND_SERVER="$SERVER" AIRHAND_SERVER_FP="$FP" AIRHAND_ACCOUNT_API="$ACCOUNT" build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+  AIRHAND_SERVER="$SERVER" AIRHAND_SERVER_FP="$FP" \
+  AIRHAND_ACCOUNT_API="$ACCOUNT" build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
 
 APP=build/dd-release/Build/Products/Release-iphoneos/Airhand.app
 mkdir -p build/Payload

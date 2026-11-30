@@ -224,8 +224,15 @@ const en: Record<MsgKey, Msg> = {
   "mouse.localCursor.hint": "The remote computer draws its cursor into the picture while a window is dragged or resized. On: your cursor still follows your hand. Off: only the one in the picture, so there aren't two",
   "mouse.localCursor.game": "In game mode you see the cursor in the picture",
   "mouse.footer": "Hold Esc to free the mouse · Ctrl+Alt+Shift+M switches game mode on and off",
-  "session.toNative": "Switch to actual size (1:1)",
-  "session.toFit": "Switch to fit window",
+  "scale.title": "View style",
+  "scale.fit": "Fit window",
+  "scale.native": "Actual size (1:1)",
+  "scale.zoomPercent": "Zoom {percent}%",
+  "scale.zoomScrollbar": "Zoom always uses scrollbars",
+  "scale.scrollStyle": "Scroll style",
+  "scroll.auto": "Auto scroll",
+  "scroll.bar": "Scrollbar",
+  "scroll.edge": "Edge scroll",
   "session.fullscreen": "Full screen",
   "session.exitFullscreen": "Exit full screen",
   "session.disconnect": "Disconnect",
@@ -330,6 +337,10 @@ const en: Record<MsgKey, Msg> = {
       : p.input
         ? "The remote Mac hasn't allowed Airhand Accessibility, so its keyboard and mouse can't be controlled. Someone at that Mac needs to allow Airhand in System Settings → Privacy & Security → Accessibility"
         : "The remote Mac hasn't allowed Airhand Screen & System Audio Recording, so there's no picture or sound. Someone at that Mac needs to allow Airhand in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen Airhand",
+  "notice.awdl":
+    "The remote Mac is on Wi-Fi, and AirDrop, AirPlay and similar features keep borrowing its wireless card, so the picture may stutter now and then. Plug it into Ethernet, or turn on “Pause AirDrop during remote control” in Airhand's menu bar menu on that Mac",
+  "notice.windowsToGo":
+    "The remote computer's Windows is marked as Windows To Go, so Windows won't let apps use the graphics card to encode: the picture is software-encoded, with a low frame rate and high CPU use. If it doesn't boot from a USB drive (setup tools and cloned systems often leave this mark), set PortableOperatingSystem under HKLM\\SYSTEM\\CurrentControlSet\\Control to 0 in that computer's registry, then restart it",
   "notice.h264Undecodable": "This computer can't decode the H.264 video",
   "notice.codecFallback": "This computer can't decode {codec} video. Switched to {to}",
   "notice.noOpus": "This computer can't decode Opus, so remote sound can't be played",

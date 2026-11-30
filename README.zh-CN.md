@@ -13,7 +13,7 @@ Airhand 是一个**高性能、低延迟**的远程桌面：画面用 GPU 硬件
 同一个程序既是**被控端**（被远程控制的设备），也是**控制端**（你用来操作的设备）。两端通过你自己部署的**中转服务器**相连，服务器很小，用 Docker Compose 一条命令就能部署。输入对方的 6 位**控制码**就能连上。
 
 > [!NOTE]
-> **开发中（0.4.0）。** 中转服务器、客户端和网页服务须从同一版 v10 源码构建，不能混用早期构建。视频每帧独占一条 QUIC 流。[协议版本](docs/development.zh-CN.md#协议版本)
+> **开发中（0.4.1）。** 中转服务器、客户端和网页服务须从同一版 v10 源码构建，不能混用早期构建。视频每帧独占一条 QUIC 流。[协议版本](docs/development.zh-CN.md#协议版本)
 
 ## 性能
 
@@ -35,10 +35,10 @@ Airhand 是一个**高性能、低延迟**的远程桌面：画面用 GPU 硬件
 
 - **Windows 系统服务**：锁屏、登录界面和 UAC 确认框也能看到、能操作，开机后登录之前就能被控制
 - **显示器关了也能控制**（Windows）：被控端的显示器关了电源（或者根本没接）时自动补上一块虚拟显示器；有控制端连着时不熄屏、不睡眠。Mac 上合着笔记本的盖子（接着电源）、Mac mini 没接显示器时也一样
+- **Mac 走 Wi-Fi 也流畅**（macOS）：隔空投送等用的 Wi-Fi 直连（AWDL）每隔一会儿就借走 Mac 的无线网卡，走 Wi-Fi 的远程控制会周期性地卡顿。遇到时控制端会提示；菜单里的一个选项可以在走 Wi-Fi 的远程控制期间（被控制、控制别人都算）暂停 AWDL，结束后恢复
 - **防窥模式**（Windows、macOS）：一键让对方电脑的显示器全部黑屏、键盘鼠标不起作用，只有你看得到、操作得了；断开后先锁屏、再自动恢复
 - **固定的控制码**：重启、升级，甚至服务器重启之后都不变，直到你主动更换
 - **控制台**：浏览器式标签页，同时控制多台电脑，多屏总览同时看所有画面。连接过的设备自动保存，下次点一下就连；对方离线时，等它上线自动连上
-- **网页控制台**：控制端也能用 Docker 部署，浏览器打开就能用，操作的电脑上什么都不用装
 - **Android**：在手机上用触控板或触屏的方式控制电脑、手机，也能共享自己的屏幕让别人协助（对方第一次连接时要输入手机上显示的配对码，有设备连上来时会提醒你）；在电视上用遥控器看画面
 - **iPhone / iPad**：和 Android 一样控制电脑、手机（触控板 / 触屏手势、键盘、外接鼠标，iPad 上可以锁定指针、游戏按键），也能用系统的屏幕广播共享自己的屏幕（只能被看：iOS 不允许别的应用操作本机）
 - **声音**：被控端的系统声音同步到控制端（Opus + 自适应抖动缓冲），看视频时可以打开音画同步。反过来，控制端的麦克风可以转发给 Windows、macOS 14.2+ 和 Linux（PipeWire）被控端，供那里的会议软件和语音输入使用。Mac 和 Linux 会在转发期间提供一个 **Airhand Microphone** 录音设备
@@ -57,7 +57,6 @@ Airhand 是一个**高性能、低延迟**的远程桌面：画面用 GPU 硬件
 | Android 7+ 手机 / 平板 | ✅ | ✅ | 开启无障碍服务后才能被操作，否则只能被看；控制端同一时间连一台 |
 | Android TV / Google TV | — | 只看画面 | 全部用遥控器操作 |
 | iOS / iPadOS 17+ | 只能被看 | ✅ | 共享本机用系统的屏幕广播；iOS 不允许别的应用操作本机 |
-| 浏览器（网页控制台） | — | ✅ | Chrome / Edge、Safari 16.4+、Firefox 130+ |
 
 各平台的已知问题见[已知限制](docs/limitations.zh-CN.md)。
 
@@ -67,7 +66,7 @@ Airhand 是一个**高性能、低延迟**的远程桌面：画面用 GPU 硬件
 flowchart LR
     host["被控端<br>Windows / macOS / Linux / Android / iOS"]
     relay["中转服务器<br>airhand-server（Docker）"]
-    ctrl["控制端<br>桌面控制台 / 网页控制台 / Android / iOS"]
+    ctrl["控制端<br>桌面控制台 / Android / iOS"]
     host <-->|"QUIC · UDP 4433"| relay
     relay <-->|"QUIC · UDP 4433"| ctrl
     host -. "直连（打得通时）" .- ctrl
@@ -135,23 +134,12 @@ npm run tauri build
 
 完整的使用说明见[使用指南](docs/usage.zh-CN.md)。
 
-### 不装客户端：网页控制台
-
-在任意一台装了 Docker 的机器上启动网页控制台，用浏览器操作：
-
-```bash
-cd web
-AIRHAND_SERVER=relay.example.com:4433 AIRHAND_SERVER_FP=<指纹> docker compose up -d
-```
-
-在这台机器上打开 `http://localhost:8080`，从其它电脑打开 `https://<这台机器的地址>:8080`。访问密码、HTTPS 证书、反向代理等见[部署 → 网页控制台](docs/deploy.zh-CN.md#网页控制台docker)。
-
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
 | [使用指南](docs/usage.zh-CN.md) | 被控端、Windows 安装版、配置文件、卸载、控制台、画质、界面语言 |
-| [部署](docs/deploy.zh-CN.md) | 中转服务器的配置、网页控制台、反向代理 |
+| [部署](docs/deploy.zh-CN.md) | 中转服务器的配置、反向代理 |
 | [账号](docs/account.zh-CN.md) | 登录、账号设备列表、本机登记、account-api 服务器 |
 | [Android](docs/android.zh-CN.md) | 用手机控制别人、共享本机、手势、电视 |
 | [iOS](docs/ios.zh-CN.md) | iPhone / iPad：控制别人、共享本机、构建 IPA |
@@ -164,7 +152,7 @@ AIRHAND_SERVER=relay.example.com:4433 AIRHAND_SERVER_FP=<指纹> docker compose 
 ## 安全须知
 
 - 全程 TLS 1.3（QUIC），客户端用证书指纹校验服务器。构建时不设置指纹，客户端就在第一次连上服务器时记住它的证书，之后证书变了就拒绝连接，只有第一次连接防不了中间人；正式发布时请固定指纹
-- **端到端加密**：画面、声音、键盘鼠标、剪贴板在被控端和控制端之间加密，中转服务器看不到、也改不了；它只知道谁在什么时候连了谁、流量多大。网页控制台是端到端加密的终点，它所在的机器看得到画面
+- **端到端加密**：画面、声音、键盘鼠标、剪贴板在被控端和控制端之间加密，中转服务器看不到、也改不了；它只知道谁在什么时候连了谁、流量多大。
 - **控制码 + 配对码**：服务器知道所有控制码，所以第一次连接还要输入被控端托盘里的配对码（不经过服务器，输错 5 次就暂停），配对之后被控端记住这个控制端。Windows 被控端以 SYSTEM 身份运行，能连上的人就能以管理员权限操作这台电脑；被控端的托盘里随时能看到谁连着，可以断开他们、更换控制码或配对码
 
 详见[安全](docs/security.zh-CN.md)。
@@ -175,8 +163,7 @@ AIRHAND_SERVER=relay.example.com:4433 AIRHAND_SERVER_FP=<指纹> docker compose 
 |---|---|
 | `crates/` | 协议（`airhand-proto`）、客户端到服务器的链路（`airhand-link`），Android 和 iOS 共用的手机核心（`airhand-mobile`） |
 | `server/` | 中转服务器 |
-| `web/` | 网页控制台服务 |
-| `client/` | 桌面客户端：Tauri（Rust）+ React 界面，界面也给网页控制台用 |
+| `client/` | 桌面客户端：Tauri（Rust）+ React 界面 |
 | `android/` | Android 应用（Kotlin + Jetpack Compose），手机核心的 JNI 包装 |
 | `ios/` | iOS / iPadOS 应用（SwiftUI + UIKit）、屏幕广播扩展，手机核心的 C 接口包装 |
 

@@ -8,7 +8,8 @@
 // * 解码器 optimizeForLatency，帧解码后立即绘制到 desynchronized Canvas，不排队等 vsync；
 // * 鼠标移动按 8ms 合并，按键/点击立即发送；
 // * 不可见的会话自动降到 5fps，节省带宽与对端 CPU；
-// * 画面只缩放一次：按画面在窗口里显示的大小请求分辨率，收到后按 1:1 显示（见 fit.ts）；
+// * 自适应模式尽量只缩放一次：按窗口大小请求分辨率（见 fit.ts）；用户选本地放大时才二次缩放；
+// * 原始大小显示、画面比窗口大时，画面按滚屏方式跟着指针滚动（自动滚动 / 滚动条 / 边缘滚动，见 scroll-style.ts）；
 // * 多屏（可选，默认只看一个显示器）：同时看对方的好几个显示器，每个显示器一路画面、一个 canvas，
 //   按它们在对方桌面上的位置拼在一起（见 screens.ts），鼠标在哪一块上就操作哪个显示器；
 // * 弹出窗口（可选）：多屏时可以把其中一个显示器放到单独的窗口里（本机也有好几个显示器时一个窗口放一个，各自全屏，
@@ -56,10 +57,15 @@ import { fitSize, viewMaxShort } from "./fit";
 import { renderPlan, type Area, type EnhanceLevel } from "./enhance";
 import { hitTest, layoutTiles, placeDisplays, type Rect } from "./screens";
 import { Popout } from "./popout";
+import { ViewScroll } from "./scroll-style";
 
 /** waiting = 对方掉线了，等它重新上线（服务器会通知，见 hostOnline） */
 export type SessionState = "connecting" | "live" | "reconnecting" | "waiting" | "closed";
 export type ScaleMode = "fit" | "native";
+export const SCALE_MODES: ScaleMode[] = ["fit", "native"];
+/** 本地放大的倍率（原始大小的几倍，显示方式菜单里列的几档）：只放大控制端已收到的画面，不改变被控端的分辨率 */
+export const ZOOM_LEVELS = [1.5, 2, 2.5, 3, 3.5, 4] as const;
+const MAX_ZOOM = ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
 
 export interface Stats {
   fps: number;
@@ -103,6 +109,8 @@ const GIVE_UP = new Set<Problem["kind"]>([
 ]);
 /** 与服务器（网页版还有控制端服务）的连接断了：等重新连上再试，不计入重试次数 */
 const NO_SERVER = new Set<Problem["kind"]>(["notConnected", "serverLost", "serverUnreachable", "consoleLost"]);
+/** 只是建议的提示：不盖住别的提示，关掉过就不再提示 */
+type TipKind = "awdl" | "windowsToGo";
 
 let nextId = 1;
 
@@ -137,10 +145,14 @@ export class RemoteSession {
   stats: Stats = { fps: 0, kbps: 0, rttMs: null, width: 0, height: 0, decodeMs: 0, direct: false };
   /** 画面上方的提示（显示时才变成文字，见 messages.ts） */
   notice: SessionNotice | null = null;
+  /** 关掉过的建议（对方 Mac 走 Wi-Fi、对方电脑被标记成 Windows To Go）：这个标签页里不再提示（重连之后对方会再说一遍） */
+  private dismissedTips = new Set<TipKind>();
   /** 被控端为什么采集不到声音（英文技术信息）；正常、或者没开声音时为 null */
   audioError: string | null = null;
   settings: QualitySettings;
   scaleMode: ScaleMode = "fit";
+  /** 本地放大收到的画面；不改变被控端的编码分辨率 */
+  zoom = 1;
   /** 双向同步剪贴板文本 */
   clipboardSync = true;
   /** 播放远程声音（用户开关；实际只在当前查看的会话上播放） */
@@ -254,6 +266,12 @@ export class RemoteSession {
   private interactive = false;
   private visible = true;
   private readonly input: RemoteInput;
+  /** 原始大小显示时画面跟着指针移动（只在主窗口：弹出窗口总是按窗口大小显示） */
+  private readonly scroller = new ViewScroll(
+    () => (this.nativeScale && this.zoom === 1 && !this.input.relative && !this.input.gamePaused ? store.get().scrollStyle : "bar"),
+    (at) => this.input.repoint(at),
+    api.warpPointer,
+  );
 
   // 光标
   private cursorRaw: CursorImage | null = null;
@@ -677,6 +695,16 @@ export class RemoteSession {
         } else if (n.kind === "missingPermissions" && this.hostPlatform === "android") {
           // 对方是手机：缺的是 Airhand 的"远程操作"（无障碍服务），不是 Mac 的系统权限
           this.notice = { kind: "androidNoInput" };
+        } else if (n.kind === "awdl") {
+          // 只是建议：不盖住正在显示的其它提示，关掉过就不再提示；对方插上网线、暂停了 AWDL 时撤下
+          if (!n.active) {
+            if (this.notice?.kind === "awdl") this.notice = null;
+          } else if (!this.notice && !this.dismissedTips.has(n.kind)) {
+            this.notice = n;
+          }
+        } else if (n.kind === "windowsToGo") {
+          // 同上：只是建议（改对方的注册表、重启），不盖住别的提示，关掉过就不再提示
+          if (!this.notice && !this.dismissedTips.has(n.kind)) this.notice = n;
         } else if (n.kind === "audioFailed") {
           this.audioError = n.detail;
           // 声音的问题不盖住正在显示的其它提示（例如缺少权限、Wayland），原因在声音菜单里一直能看到
@@ -841,6 +869,7 @@ export class RemoteSession {
     this.detach();
     this.hostEl = host;
     host.appendChild(this.screen);
+    this.scroller.attach(host);
     this.resizeObs = new ResizeObserver(() => this.layout());
     this.resizeObs.observe(host);
     this.layout();
@@ -849,13 +878,36 @@ export class RemoteSession {
   detach() {
     this.resizeObs?.disconnect();
     this.resizeObs = null;
+    this.scroller.detach();
     if (this.hostEl && this.screen.parentElement === this.hostEl) this.hostEl.removeChild(this.screen);
     this.hostEl = null;
   }
 
-  setScaleMode(m: ScaleMode) {
+  setScaleMode(m: ScaleMode, zoom = 1) {
+    const nextZoom = m === "native" && Number.isFinite(zoom) ? Math.max(1, Math.min(MAX_ZOOM, zoom)) : 1;
+    if (this.scaleMode === m && this.zoom === nextZoom) return;
+    const host = this.hostEl;
+    const beforeHost = host?.getBoundingClientRect();
+    const before = host && this.screen.getBoundingClientRect();
+    // 切换倍率时保持窗口中心指向同一处画面，避免每次放大都跳回左上角。
+    const clamp = (v: number) => Math.min(1, Math.max(0, v));
+    const focus = beforeHost && before && before.width > 0 && before.height > 0
+      ? {
+          x: clamp((beforeHost.left + beforeHost.width / 2 - before.left) / before.width),
+          y: clamp((beforeHost.top + beforeHost.height / 2 - before.top) / before.height),
+        }
+      : null;
     this.scaleMode = m;
+    this.zoom = nextZoom;
+    host?.classList.toggle("native", this.nativeScale);
     this.layout();
+    if (host && m === "fit") {
+      host.scrollLeft = host.scrollTop = 0;
+    } else if (host && beforeHost && focus) {
+      const after = this.screen.getBoundingClientRect();
+      host.scrollLeft += after.left + focus.x * after.width - (beforeHost.left + beforeHost.width / 2);
+      host.scrollTop += after.top + focus.y * after.height - (beforeHost.top + beforeHost.height / 2);
+    }
     this.emit();
   }
 
@@ -894,8 +946,9 @@ export class RemoteSession {
     const dpr = devicePixelRatio || 1;
     const r = host.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) this.viewport = { w: Math.floor(r.width * dpr), h: Math.floor(r.height * dpr) };
-    // 画面的显示区域（设备像素；原始大小显示时不按窗口缩放）
+    // 画面的显示区域（设备像素；原始大小和本地放大时不按窗口缩小）
     const area = this.nativeScale ? null : this.viewport;
+    const zoom = this.nativeScale ? this.zoom : 1;
     const enhance = this.enhanceLevel;
     // 在主窗口里的是第几路；每一路占的那一块（设备像素，相对整个画面的左上角）、整个画面的大小，以及要不要对齐到设备像素
     const main = this.mainStreams;
@@ -906,14 +959,14 @@ export class RemoteSession {
     if (main.length === 1) {
       const m = main[0];
       const { w: fw, h: fh } = this.frameSize(m);
-      const size = area ? fitSize(fw, fh, area.w, area.h) : { w: fw, h: fh, exact: true };
+      const size = area ? fitSize(fw, fh, area.w, area.h) : { w: Math.round(fw * zoom), h: Math.round(fh * zoom), exact: zoom === 1 };
       tiles = [{ x: 0, y: 0, w: size.w, h: size.h }];
       box = size;
       // 1:1 显示，或者画面增强时 canvas 就是显示的大小（Worker 按同样的算法放大好了）：不能再让浏览器插值
       snap = size.exact || renderPlan(fw, fh, area, enhance).enhance;
       this.sendLayout(m, area, enhance);
     } else if (main.length > 1) {
-      const placed = layoutTiles(placeDisplays(main.map((i) => this.displays[this.shown[i]])), area);
+      const placed = layoutTiles(placeDisplays(main.map((i) => this.displays[this.shown[i]])), area, zoom);
       tiles = placed.tiles;
       box = placed;
     }
@@ -1523,6 +1576,7 @@ export class RemoteSession {
   }
 
   dismissNotice() {
+    if (this.notice?.kind === "awdl" || this.notice?.kind === "windowsToGo") this.dismissedTips.add(this.notice.kind);
     this.notice = null;
     this.emit();
   }

@@ -13,7 +13,6 @@ cargo test -p airhand-link --no-default-features
 # crates/airhand-proto/fuzz/ covers the signaling handshake, signaling messages and session headers (nightly and cargo-fuzz)
 cargo +nightly fuzz run signal    # also hello, session_header
 
-# web/: web console (WebSocket protocol, password, HTTPS certificate)
 cargo test
 
 # client/: UI (jitter buffer and A/V sync simulations, H.264 conversion, UI strings)
@@ -92,6 +91,9 @@ node scripts/measure-avsync.mjs <control-code> [pairing-code]
 cargo run --release --example headless_host
 # client/src-tauri/: encoder benchmark (captures the real screen and compares the encoders)
 cargo run --release --example encode_bench
+# macOS: log of the helper that pauses AirDrop during remote control (src/awdl/helper.c, runs as root). While it pauses, `ifconfig awdl0` shows no UP flag
+# (cargo test --lib awdl runs the embedded helper as an ordinary user and only checks the protocol: without root it can't take awdl0 down)
+log stream --predicate 'subsystem == "app.airhand.awdl"' --level debug
 ```
 
 Use release builds when judging smoothness or A/V sync: if the host falls back to CPU scaling, a debug build can take about 0.5 s per frame to shrink 4K to 1080p.
@@ -108,17 +110,6 @@ target\release\airhand.exe --uninstall     # remove the service and the startup 
 ```
 
 The service and the host log with `OutputDebugString`: run Sysinternals DebugView as administrator and enable Capture → Capture Global Win32. For a different log level, add `AIRHAND_LOG=debug` to the multi-string value `Environment` under `HKLM\SYSTEM\CurrentControlSet\Services\Airhand` and restart the service. While the service is installed, a debug build started from elsewhere still runs its own in-process host (with its own `config.toml` and control code).
-
-## Web console
-
-```bash
-# build the UI, then start the service in web/ (connects to a server on 127.0.0.1:4433, serves ../client/dist); open http://localhost:8080
-(cd client && npm run build)
-cd web && cargo run
-# while working on the UI: npm run dev in client/ and open http://localhost:1420 (/ws is proxied to airhand-web on port 8080)
-```
-
-The WebSocket protocol between the console and the controller service (the same for the desktop console and the browser) is described at the top of `crates/airhand-link/src/console.rs`.
 
 ## Linux / WSL
 

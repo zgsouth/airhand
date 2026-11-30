@@ -130,7 +130,7 @@ flowchart TB
 - **一份网络代码**：`crates/airhand-mobile` 是 Android 和 iOS 共用的手机核心（控制端服务的包装、被控端的服务器连接和会话、在途控制和码率、剪贴板文件），Android 在 `android/native` 里包一层 JNI，iOS 在 `ios/native` 里包一层 C 接口（`ios/native/include/airhand.h`，Swift 里 `import AirhandCore`）。命令、事件和 Android 一样是 JSON；会话数据是媒体包（Rust 的内存直接交给 Swift，不再复制）；Rust 不回调 Swift，Swift 的线程阻塞地 `poll`
 - **控制端**和 Android 版是同一套逻辑（`ios/Airhand/Controller/RemoteSession.swift` 对应 `RemoteSession.kt`）：断线自动重连、对方离线时等它上线、凭证作废时的处理、后台降帧、放大时要更清楚的画面
 - **画面**：Annex-B 换成长度前缀、参数集做成格式描述（AV1 从序列头拼 av1C），`VTDecompressionSession` 实时模式同步解码，解完标记“立即显示”交给 `AVSampleBufferDisplayLayer`，不排队等时钟。送进解码器后确认（音画同步时在有界等待队列里确认）；格式、参数集变了，出错，回到前台时重建解码器，从关键帧开始。本机能硬件解码哪些格式（H.264 总是；HEVC、AV1 看芯片）就告诉对方用哪些，按 AV1 > HEVC > H.264 选
-- **声音**：Opus 用系统的 AudioToolbox 解码（不额外带 libopus），抖动缓冲、变速、音画同步时钟和 Android / 网页版是同一套算法；一个 `AVAudioEngine` 同时负责播放和麦克风（同一个引擎才能做回声消除）
+- **声音**：Opus 用系统的 AudioToolbox 解码（不额外带 libopus），抖动缓冲、变速、音画同步时钟和 Android 是同一套算法；一个 `AVAudioEngine` 同时负责播放和麦克风（同一个引擎才能做回声消除）
 - **输入**：手势（`Gestures.swift`，和 `Gestures.kt` 同一套规则）、软键盘（看不见的输入框，等输入法组完字再发）、外接键盘（HID 键码 → `KeyboardEvent.code`）、外接鼠标（`GCMouse` 的原始移动量、`UIHoverGestureRecognizer` 的位置、锁定指针）、游戏按键，最后都是协议里的输入事件，每 8 ms 合并成一批发出去
 - **被控端**在屏幕广播扩展里（App 切到后台也照样共享）：`Shared/HostRunner.swift` 把 ReplayKit 交来的画面按方向转正、缩到对方要的短边上限，用 VideoToolbox 低延迟模式（H.264 / HEVC，无 B 帧，只在需要时出关键帧）编码；声音重采样到 48 kHz、每 20 ms 一包 Opus，没有声音时不发。在途控制、码率、关键帧都由 Rust 的 `VideoHub` 决定（和 Android 被控端相同）。扩展的内存上限很小（约 50 MB），只保留编码需要的几个缓冲区
 - **App 和扩展之间**：设置、身份、控制码、配对状态放在 App Group 的共享目录里；扩展把实时状态（服务器、控制码、配对码、谁在看）写进 `host-live.json`，App 的命令（断开所有人、更换控制码、换配对码、忘掉配对、停止）写进 `host-command.json`，各自用 Darwin 通知叫对方去读
