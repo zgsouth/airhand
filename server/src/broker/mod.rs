@@ -101,7 +101,7 @@ pub struct Config {
     pub max_sessions_per_host: usize,
     /// 固定控制码的绑定表文件，`None` 表示只在内存里
     pub db: Option<std::path::PathBuf>,
-    /// 同一个来源（[`limiter_key`]）最多同时有这么多条连接。网页控制台每个标签页一条，
+    /// 同一个来源（[`limiter_key`]）最多同时有这么多条连接。
     /// 一个公司的出口 IP 后面可能有很多台被控端，所以默认值比较宽
     pub max_conns_per_ip: usize,
     /// 同一个来源（[`limits::registration_key`]）10 分钟内最多分配这么多个**新**控制码（取回自己原来的控制码不算）

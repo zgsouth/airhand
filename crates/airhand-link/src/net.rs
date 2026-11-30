@@ -43,7 +43,7 @@ use tracing::{info, warn};
 use crate::direct::Punch;
 use crate::problem::Problem;
 
-/// 连接中转服务器所需的配置：桌面客户端编译进程序，网页控制台从环境变量读取。
+/// 连接中转服务器所需的配置：桌面客户端编译进程序，Android / iOS 由构建时注入。
 #[derive(Clone)]
 pub struct LinkConfig {
     /// 中转服务器地址 `host:port`（UDP）
@@ -76,7 +76,7 @@ pub enum Trust {
     FirstUse(Arc<dyn TrustStore>),
 }
 
-/// 第一次连上服务器时记下的证书指纹存在哪里（桌面版是 config.toml，Android 是应用的设置，网页控制台是数据目录里的文件）
+/// 第一次连上服务器时记下的证书指纹存在哪里（桌面版是 config.toml，Android 是应用的设置）
 pub trait TrustStore: Send + Sync + 'static {
     /// 之前为 `server` 记下的指纹
     fn load(&self, server: &str) -> Option<[u8; 32]>;

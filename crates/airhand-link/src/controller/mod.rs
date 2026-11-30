@@ -1,6 +1,6 @@
 //! 控制端服务：维护与服务器的连接（自动重连），管理多个并发会话。
 //!
-//! 与界面无关。三种界面（桌面版的 WebView、网页控制台的浏览器、Android）用同一套接口：
+//! 与界面无关。两种界面（桌面版的 WebView、Android）用同一套接口：
 //!
 //! * 界面 → 服务：[`ControllerService::connect`] 开始会话（[`ConnectOptions`]），之后都是 [`Command`]（JSON 形状三边一样）；
 //! * 服务 → 界面：会话的画面、光标、声音是媒体包（[`airhand_proto::media`]，原样转交），
@@ -163,7 +163,7 @@ pub enum Frontend {
         /// 是否同步剪贴板（之后可用 [`Command::ClipboardSync`] 切换）
         sync: bool,
     },
-    /// 剪贴板由界面自己同步（网页控制台的浏览器、Android）：被控端复制的文本作为
+    /// 剪贴板由界面自己同步（Android）：被控端复制的文本作为
     /// [`SessionEvent::Clipboard`] 交给界面，界面复制的文本用 [`Command::Clipboard`] 发给被控端。
     ///
     /// 不管哪种界面，画面都由界面在最后一段（IPC / 网络）之后确认（[`Command::Ack`]），

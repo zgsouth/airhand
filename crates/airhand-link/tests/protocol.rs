@@ -1,4 +1,4 @@
-//! 三种界面（桌面 / 网页控制台的 TypeScript、Android 的 Kotlin）和这里共用的协议样例：`tests/protocol.json`。
+//! 两种界面（桌面的 TypeScript、Android 的 Kotlin）和这里共用的协议样例：`tests/protocol.json`。
 //!
 //! * 媒体包：界面按 `airhand_proto::media` 的格式解析（`client/src/lib/media.ts`、`android/.../controller/Protocol.kt`）。
 //!   其中有一个头更长的包（以后的版本在头里加了字段）：界面要按头里的长度找负载；

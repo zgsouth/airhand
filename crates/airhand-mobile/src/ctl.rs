@@ -1,13 +1,13 @@
 //! 控制端：在 [`airhand_link::controller::ControllerService`] 外面包一层给手机界面（Kotlin / Swift）用的接口。
 //!
 //! * 服务事件（与服务器的连接状态、等待的被控端上线了）：JSON 字符串，[`Ctl::poll_event`] 取：
-//!   `{"type":"server","state":ServerState}`、`{"type":"hostOnline","code":123456}`（和网页控制台一样）；
+//!   `{"type":"server","state":ServerState}`、`{"type":"hostOnline","code":123456}`（和桌面版一样）；
 //! * 会话数据：每个会话一个队列，[`Ctl::poll_session`] 取。画面 / 光标 / 声音是媒体包
 //!   （`airhand_proto::media`，第一个字节是类型 1 / 2 / 3），会话事件是 JSON（第一个字节是 `{`）；
-//! * 命令：JSON（[`Cmd`]：`connect` 加上和桌面版、网页版一样的 [`Command`]），[`Ctl::call`] 执行。
+//! * 命令：JSON（[`Cmd`]：`connect` 加上和桌面版一样的 [`Command`]），[`Ctl::call`] 执行。
 //!   画面的确认走单独的 [`Ctl::ack`]（每帧一次，不经过 JSON）。
 //!
-//! 和网页控制台一样用 [`Frontend::Browser`]：画面在 Kotlin 那边确认；默认送进解码器后确认，
+//! 用 [`Frontend::Browser`]：画面在 Kotlin 那边确认；默认送进解码器后确认，
 //! 音画同步时进入有界等待队列后确认，避免主动等待被当成网络拥塞。剪贴板也由 Kotlin 自己处理。
 
 use std::collections::HashMap;
