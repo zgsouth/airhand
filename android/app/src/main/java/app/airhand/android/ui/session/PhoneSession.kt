@@ -107,6 +107,7 @@ import app.airhand.android.controller.RemoteSession
 import app.airhand.android.controller.VideoDecoder
 import app.airhand.android.core.Code
 import app.airhand.android.core.Codec
+import app.airhand.android.core.GamepadSupport
 import app.airhand.android.core.OsKind
 import app.airhand.android.core.Preset
 import app.airhand.android.core.PrivacyState
@@ -262,6 +263,9 @@ fun PhoneSession(
         val live = phase == RemoteSession.Phase.Live && video != null
         val showGame = gameOn && live && !covered && !imeVisible && editor == null
         LaunchedEffect(showGame, gameLayout) { view.setGame(if (showGame) gameLayout else null) }
+        // 画面上的手柄：只是收起时放回原位、不拔掉（游戏不会以为手柄断开了）；关掉游戏按键、换成没有手柄的方案时拔掉
+        val padLayout = gameOn && gameLayout?.usesPad == true
+        LaunchedEffect(padLayout) { if (!padLayout) view.screenPadGone() }
 
         // 被控端的提示（采集失败、不能操作……）和本机的问题
         val messages = notices.entries.filter { it.key !in dismissed }.map { it.key to Messages.notice(ctx, it.value, os) } +
@@ -1153,6 +1157,50 @@ private fun KeyboardCategoryPage(
         if (os == OsKind.MAC) SwapCtrlCommand(session)
         Shortcuts(os, onSendCombo)
     }
+
+    GamepadSection(session, os)
+}
+
+/**
+ * 手柄：对方说了它能不能接才显示（和桌面版工具栏的手柄菜单一样）：开关、现在怎么样（接不了的话为什么）、
+ * 这里用过的手柄
+ */
+@Composable
+private fun GamepadSection(session: RemoteSession, os: OsKind) {
+    val state by session.gamepadState.collectAsState()
+    val detail by session.gamepadDetail.collectAsState()
+    val enabled by session.gamepadEnabled.collectAsState()
+    val pads by session.localPads.collectAsState()
+    val s = state ?: return
+    val ctx = LocalContext.current
+    MenuSection(stringResource(R.string.gamepads))
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.gamepad_toggle)) },
+        supportingContent = {
+            Text(
+                Messages.gamepadHint(ctx, s, os, detail),
+                color = if (s == GamepadSupport.READY) Color.Unspecified else MaterialTheme.colorScheme.error,
+            )
+        },
+        trailingContent = { Switch(checked = enabled, onCheckedChange = session::setGamepadEnabled) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { session.setGamepadEnabled(!enabled) }
+            .padding(horizontal = 8.dp),
+    )
+    Text(
+        if (pads.isEmpty()) {
+            stringResource(R.string.gamepad_none)
+        } else {
+            pads.joinToString("\n") {
+                ctx.getString(if (it.rumble) R.string.gamepad_item else R.string.gamepad_no_rumble, it.pad + 1, it.name)
+            }
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+    )
 }
 
 /** 菜单二级页里的一节：分隔线加标题 */

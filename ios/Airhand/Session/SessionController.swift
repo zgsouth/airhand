@@ -181,6 +181,14 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
     private var orientationPortrait: Bool?
     private var manualOrientation = false
     private var shownFrames = false
+    /// 这台设备接着的手柄：对方能接时插到对方电脑上（见 Gamepads.swift）
+    private var gamepads: Gamepads!
+    /// 画面在屏幕上（手柄只在这时交给对方）
+    private var onScreen = false
+    /// 对方接不了手柄的原因已经说过了（对方重新说了状态时再说）
+    private var gamepadTold = false
+    /// 画面上的手柄为什么没发出去已经说过了
+    private var screenPadTold = false
     let ui = SessionUIState()
 
     init(app: AppModel, session: RemoteSession) {
@@ -191,6 +199,10 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        gamepads?.release()
+    }
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -229,6 +241,8 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
         game.os = session.os
         game.output.send = { [weak self] e in self?.session.input(e) }
         game.output.look = { [weak self] dx, dy in self?.look(dx, dy) }
+        // 画面上的手柄：和接着的手柄一样交给 Gamepads（游戏让它震动时 iPhone 跟着震，方案里关了“按下时振动”就不震）
+        game.output.pad = { [weak self] s in self?.gamepads?.screen(s, rumble: self?.game.layout?.haptics ?? true) }
         view.addSubview(game)
 
         keyField.frame = CGRect(x: -100, y: -100, width: 10, height: 10)
@@ -283,15 +297,58 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
         NotificationCenter.default.addObserver(self, selector: #selector(resignActive), name: UIApplication.willResignActiveNotification, object: nil)
         GCMouse.mice().forEach(setupMouse)
 
+        // 手柄：对方能接时发给它，游戏让它震动时这里跟着震；让对方释放所有按键之后重新发一遍手柄现在的样子
+        gamepads = Gamepads { [weak self] events, now in self?.session.gamepad(events, now: now) }
+        session.gamepads = gamepads
+        session.onRumble = { [weak self] pad, large, small in self?.gamepads.rumble(pad, large: large, small: small) }
+        session.onReleaseAll = { [weak self] in DispatchQueue.main.async { self?.gamepads.resync() } }
+        gamepads.onRefused = { [weak self] in self?.gamepadRefused() }
+        gamepads.onScreenIdle = { [weak self] in self?.screenPadIdle() }
+
         observe { [weak self] in self?.sessionChanged() }
         observe { [weak self] in self?.gameChanged() }
+        observe { [weak self] in self?.gamepadsChanged() }
         cursorChanged(session.cursor)
+    }
+
+    /// 手柄交不交给对方：会话 live、对方说了它能不能接、开关打开、画面在屏幕上；对方接不了的照样读、不发
+    private func gamepadsChanged() {
+        let state = session.gamepadState
+        if state == nil { gamepadTold = false }
+        // 开关、对方的说法变了：画面上的手柄再发不出去时重新说
+        screenPadTold = false
+        gamepads.refuse = state?.usable != true
+        gamepads.active = onScreen && session.phase == .live && state != nil && session.gamepadEnabled
+    }
+
+    /// 在手柄上按了按钮，对方却接不了：说一声为什么（对方每说一次状态只说一次）
+    private func gamepadRefused() {
+        guard !gamepadTold, let s = session.gamepadState else { return }
+        gamepadTold = true
+        app.show(L.t("gamepad_refused", GamepadPage.hint(s, os: session.os, detail: session.gamepadDetail)))
+    }
+
+    /// 按了画面上的手柄，却没有交给对方：开关关着，或者对方没说它能不能接（旧版本）。一样只说一次
+    private func screenPadIdle() {
+        guard !screenPadTold, onScreen, session.phase == .live else { return }
+        let text: String
+        if !session.gamepadEnabled {
+            text = L.t("gamepad_screen_off")
+        } else if session.gamepadState == nil {
+            text = L.t("gamepad_screen_unknown")
+        } else {
+            return
+        }
+        screenPadTold = true
+        app.show(text)
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         session.decoder.setLayer(video.displayLayer)
         becomeFirstResponder()
+        onScreen = true
+        gamepadsChanged()
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "AirhandNoTips") { app.settings.tipsShown = true }
         if UserDefaults.standard.bool(forKey: "AirhandSelfTest") { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.selfTest() } }
@@ -347,6 +404,8 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
         super.viewWillDisappear(animated)
         game.releaseAll()
         releaseKeys()
+        onScreen = false
+        gamepadsChanged()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -382,6 +441,8 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
         let l = session.os.isPhone ? nil : app.games.active(session.code)
         game.apply(l)
         gestures.lookGain = l.map { CGFloat($0.lookSpeed) }
+        // 关掉了游戏按键、换成了没有手柄的方案：对方拔掉画面上的手柄（收起、松开时只是放回原位）
+        if l?.usesPad != true { gamepads?.screen(nil) }
     }
 
     private func updateOverlay() {
