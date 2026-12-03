@@ -158,16 +158,21 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
     private let gestures = Gestures(slop: 8)
     private let keyField = KeyField()
     private let keyboard = KeyboardState()
+    private let inputPage = InputPageState()
     private let game = GameLayerView()
     private let menuButton = FloatingMenuButton()
     private var overlayHost: UIHostingController<SessionOverlay>!
     private var bannerHost: UIHostingController<SessionBanner>!
     private var navHost: UIHostingController<NavKeysBar>?
     private var accessory: UIHostingController<KeyBar>!
+    private var shortcutsInput: UIHostingController<ShortcutInputPanel>!
+    private var shortcutsInputView: UIInputView!
 
     private var zoom: CGFloat = 1
     private var offset: CGPoint = .zero
     private var keyboardHeight: CGFloat = 0
+    /// 刚才系统键盘（连上面那排特殊键）有多高：快捷键面板和它一样高，换的时候画面不跳
+    private var systemKeyboardHeight: CGFloat = 0
     private var touchIds: [ObjectIdentifier: Int] = [:]
     private var nextTouchId = 0
     private var activeTouches: [ObjectIdentifier: UITouch] = [:]
@@ -252,7 +257,29 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
         keyField.onEnter = { [weak self] in self?.keyboard.press("Enter") }
         keyField.onComposing = { [weak self] s in self?.keyboard.composing = s }
         keyField.onPresses = { [weak self] p, down in self?.hardwareKeys(p, down) ?? false }
-        accessory = UIHostingController(rootView: KeyBar(state: keyboard, os: session.os, hide: { [weak self] in self?.setKeyboard(false) }))
+        shortcutsInput = UIHostingController(rootView: ShortcutInputPanel(
+            state: keyboard, os: session.os, page: inputPage,
+            switchPage: { [weak self] page in self?.setInputPage(page) },
+            hide: { [weak self] in self?.setKeyboard(false) },
+            edit: { [weak self] item in self?.editShortcut(item) }
+        ))
+        shortcutsInputView = UIInputView(frame: CGRect(x: 0, y: 0, width: view.bounds.width, height: 300),
+                                         inputViewStyle: .keyboard)
+        shortcutsInputView.backgroundColor = UIColor(Theme.bg)
+        shortcutsInput.view.backgroundColor = UIColor(Theme.bg)
+        shortcutsInput.view.translatesAutoresizingMaskIntoConstraints = false
+        shortcutsInputView.addSubview(shortcutsInput.view)
+        NSLayoutConstraint.activate([
+            shortcutsInput.view.topAnchor.constraint(equalTo: shortcutsInputView.topAnchor),
+            shortcutsInput.view.leadingAnchor.constraint(equalTo: shortcutsInputView.leadingAnchor),
+            shortcutsInput.view.trailingAnchor.constraint(equalTo: shortcutsInputView.trailingAnchor),
+            shortcutsInput.view.bottomAnchor.constraint(equalTo: shortcutsInputView.bottomAnchor)
+        ])
+        accessory = UIHostingController(rootView: KeyBar(
+            state: keyboard, os: session.os, page: inputPage,
+            switchPage: { [weak self] page in self?.setInputPage(page) },
+            hide: { [weak self] in self?.setKeyboard(false) }
+        ))
         accessory.view.backgroundColor = .clear
         accessory.sizingOptions = [.intrinsicContentSize]
         accessory.view.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 54)
@@ -842,8 +869,43 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
             keyField.becomeFirstResponder()
         } else {
             keyField.resignFirstResponder()
+            setInputPage(0)
             becomeFirstResponder()
         }
+    }
+
+    /// 键盘那里换成快捷键面板（1）或者系统键盘（0）。面板和刚才的系统键盘一样高，横屏时也不会盖住大半个画面
+    private func setInputPage(_ page: Int) {
+        guard inputPage.selected != page else { return }
+        inputPage.selected = page
+        if page == 1 {
+            let h = systemKeyboardHeight > 0 ? systemKeyboardHeight - view.safeAreaInsets.bottom : 300
+            shortcutsInputView.frame.size.height = min(max(h, 220), view.bounds.height * 0.6)
+        }
+        accessory.view.frame.size.height = 54
+        accessory.view.invalidateIntrinsicContentSize()
+        keyField.inputAccessoryView = page == 1 ? nil : accessory.view
+        keyField.inputView = page == 1 ? shortcutsInputView : nil
+        if keyField.isFirstResponder { keyField.reloadInputViews() }
+    }
+
+    /// 在快捷键面板上添加 / 编辑：编辑页要打字，先收起键盘；关掉之后直接回到快捷键面板（先换面板再打开，不会闪一下系统键盘）
+    private func editShortcut(_ item: SavedShortcut) {
+        let os = session.os
+        setKeyboard(false)
+        let host = UIHostingController(rootView: ShortcutEditor(
+            shortcut: item, os: os,
+            save: { changed in ShortcutStore.shared.upsert(changed, for: os) },
+            close: { [weak self] in
+                self?.dismiss(animated: true) { [weak self] in
+                    self?.setInputPage(1)
+                    self?.setKeyboard(true)
+                }
+            }
+        ))
+        host.overrideUserInterfaceStyle = .dark
+        host.isModalInPresentation = true
+        present(host, animated: true)
     }
 
     @objc private func keyboardFrame(_ n: Notification) {
@@ -852,6 +914,7 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
             let local = view.convert(f, from: nil)
             h = max(0, view.bounds.maxY - local.minY)
         }
+        if inputPage.selected == 0, h > 0 { systemKeyboardHeight = h }
         if h == keyboardHeight { return }
         keyboardHeight = h
         // 打字的时候游戏按键收起来（画面缩到键盘上面了，按钮挤在一起也按不准）

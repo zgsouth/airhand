@@ -187,30 +187,18 @@ struct SessionMenu: View {
 
 // ───────────────────────────── 快捷键 ─────────────────────────────
 
+/// 快捷键页：控制手机时是对方支持的系统操作；控制电脑时是按对方系统的快捷键，可以添加、改（铅笔）、
+/// 点“编辑”后拖动排序、删自己加的。和键盘的快捷键面板是同一份列表（`ShortcutStore`）
 struct ShortcutsPage: View {
     let session: RemoteSession
     @Environment(\.dismiss) private var dismiss
-
-    private var combos: [(String, [String])] {
-        switch session.os {
-        case .mac:
-            return [("combo_cmd_tab", ["MetaLeft", "Tab"]), ("combo_spotlight", ["MetaLeft", "Space"]),
-                    ("combo_mission_control", ["ControlLeft", "ArrowUp"]), ("combo_cmd_w", ["MetaLeft", "KeyW"]),
-                    ("combo_cmd_q", ["MetaLeft", "KeyQ"]), ("combo_force_quit", ["MetaLeft", "AltLeft", "Escape"]),
-                    ("combo_lock_mac", ["ControlLeft", "MetaLeft", "KeyQ"]), ("combo_screenshot_mac", ["MetaLeft", "ShiftLeft", "Digit5"]),
-                    ("combo_copy_mac", ["MetaLeft", "KeyC"]), ("combo_paste_mac", ["MetaLeft", "KeyV"]), ("combo_undo_mac", ["MetaLeft", "KeyZ"])]
-        case .android, .ios:
-            return []
-        default:
-            return [("combo_ctrl_alt_del", ["ControlLeft", "AltLeft", "Delete"]), ("combo_alt_tab", ["AltLeft", "Tab"]),
-                    ("combo_win", ["MetaLeft"]), ("combo_win_d", ["MetaLeft", "KeyD"]), ("combo_win_e", ["MetaLeft", "KeyE"]),
-                    ("combo_win_l", ["MetaLeft", "KeyL"]), ("combo_alt_f4", ["AltLeft", "F4"]),
-                    ("combo_task_manager", ["ControlLeft", "ShiftLeft", "Escape"]), ("combo_copy", ["ControlLeft", "KeyC"]),
-                    ("combo_paste", ["ControlLeft", "KeyV"]), ("combo_undo", ["ControlLeft", "KeyZ"]), ("combo_print_screen", ["PrintScreen"])]
-        }
-    }
+    @State private var editor: SavedShortcut?
 
     var body: some View {
+        let os = session.os
+        let store = ShortcutStore.shared
+        let shortcuts = store.list(for: os)
+        let editable = ShortcutProfiles.supports(os)
         List {
             if let actions = session.hello?.actions, !actions.isEmpty {
                 Section {
@@ -222,13 +210,30 @@ struct ShortcutsPage: View {
                     }
                 }
             }
-            if !combos.isEmpty {
+            if editable {
                 Section {
-                    ForEach(combos, id: \.0) { key, codes in
-                        Button(L.t(key)) {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            session.input(Input.chord(codes))
+                    ForEach(shortcuts) { item in
+                        HStack {
+                            Button(item.label()) {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                session.input(Input.chord(item.codes))
+                            }
+                            Spacer()
+                            Button { editor = item } label: { Image(systemName: "pencil") }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(L.t("shortcut_edit"))
                         }
+                        .deleteDisabled(!item.isCustom)
+                    }
+                    .onMove { source, destination in
+                        var items = shortcuts
+                        items.move(fromOffsets: source, toOffset: destination)
+                        store.save(items, for: os)
+                    }
+                    .onDelete { offsets in
+                        var items = shortcuts
+                        items.remove(atOffsets: IndexSet(offsets.filter { shortcuts[$0].isCustom }))
+                        store.save(items, for: os)
                     }
                 }
             }
@@ -238,6 +243,20 @@ struct ShortcutsPage: View {
         .navigationTitle(L.t("menu_shortcuts"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if editable {
+                    EditButton()
+                    Button { editor = SavedShortcut.custom() } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel(L.t("shortcut_add"))
+                }
+            }
+        }
+        .sheet(item: $editor) { item in
+            ShortcutEditor(shortcut: item, os: os) { changed in store.upsert(changed, for: os) }
+        }
     }
 }
 

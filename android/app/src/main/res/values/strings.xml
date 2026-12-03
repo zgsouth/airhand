@@ -464,6 +464,13 @@
     <string name="game_tip_edit">Menu → Game keys → Edit layout: move buttons, change keys and sizes, add your own.</string>
 
     <!-- Shortcuts -->
+    <string name="shortcut_add">Add shortcut</string>
+    <string name="shortcut_edit">Edit</string>
+    <string name="shortcut_name">Name</string>
+    <string name="shortcut_pick">Choose keys</string>
+    <string name="shortcut_move_up">Move up</string>
+    <string name="shortcut_move_down">Move down</string>
+    <string name="shortcut_done">Done</string>
     <string name="combo_ctrl_alt_del">Ctrl + Alt + Del</string>
     <string name="combo_alt_tab">Alt + Tab switch windows</string>
     <string name="combo_win">Win Start menu</string>

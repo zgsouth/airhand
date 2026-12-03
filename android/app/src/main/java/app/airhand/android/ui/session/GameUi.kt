@@ -96,6 +96,7 @@ import app.airhand.android.data.GameStick
 import app.airhand.android.data.GameTemplate
 import app.airhand.android.data.KeyMode
 import app.airhand.android.data.PadStick
+import app.airhand.android.data.SavedShortcut
 import app.airhand.android.ui.ConfirmDialog
 import app.airhand.android.ui.EditTextDialog
 import kotlin.math.ln
@@ -725,19 +726,24 @@ private fun ColumnScope.LayoutPanel(ed: LayoutEditor) {
 
 /**
  * 选键：平时点一个键就选好了；打开"组合键"之后可以按顺序点最多 3 个（一起按下，例如 Ctrl+1），再点"确定"。
- * [onStick] 不为 null 时（添加）最上面还有摇杆（按哪几个键、手柄的哪个摇杆）；最下面是画面上的手柄的按钮
+ * [onStick] 不为 null 时（添加）最上面还有摇杆（按哪几个键、手柄的哪个摇杆）；最下面是画面上的手柄的按钮。
+ * 选快捷键时 [keyboardOnly]：只列键盘上的键、一直是组合键（最多 [maxKeys] 个）；[macKeys] 控制 Mac 时 Win / Alt 写成 ⌘ / ⌥
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun KeyPicker(
+internal fun KeyPicker(
     initial: List<String>,
     onStick: ((keys: List<String>, analog: PadStick?) -> Unit)?,
     onPick: (List<String>) -> Unit,
     onDismiss: () -> Unit,
+    keyboardOnly: Boolean = false,
+    macKeys: Boolean = false,
+    maxKeys: Int = GameBind.MAX_BINDS,
 ) {
     val text = strings()
-    var combo by remember { mutableStateOf(initial.size > 1) }
-    val chosen = remember { mutableStateListOf<String>().apply { if (initial.size > 1) addAll(initial) } }
+    fun keyName(code: String) = keyLabel(code, macKeys, text)
+    var combo by remember { mutableStateOf(keyboardOnly || initial.size > 1) }
+    val chosen = remember { mutableStateListOf<String>().apply { if (keyboardOnly || initial.size > 1) addAll(initial) } }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -755,7 +761,7 @@ private fun KeyPicker(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                FilterChip(
+                if (!keyboardOnly) FilterChip(
                     selected = combo,
                     onClick = {
                         combo = !combo
@@ -766,13 +772,13 @@ private fun KeyPicker(
             }
             if (combo) {
                 Text(
-                    stringResource(R.string.game_pick_combo_desc, GameBind.MAX_BINDS),
+                    stringResource(R.string.game_pick_combo_desc, maxKeys),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (chosen.isEmpty()) "—" else GameKeys.label(chosen, text),
+                        if (chosen.isEmpty()) "—" else chosen.joinToString("+") { keyName(it) },
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
                     )
@@ -790,20 +796,20 @@ private fun KeyPicker(
                     KeyCap(stringResource(R.string.game_pad_right_stick)) { onStick(GameBind.WASD, PadStick.RIGHT) }
                 }
             }
-            GameKeys.groups.forEach { g ->
+            GameKeys.groups.filter { !keyboardOnly || it.tokens.all(SavedShortcut::isKey) }.forEach { g ->
                 GroupTitle(stringResource(g.title))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     g.tokens.forEach { t ->
                         val i = chosen.indexOf(t)
                         KeyCap(
-                            GameKeys.label(t, text),
+                            keyName(t),
                             selected = if (combo) i >= 0 else initial == listOf(t),
                             badge = if (combo && i >= 0) "${i + 1}" else null,
                         ) {
                             when {
                                 !combo -> onPick(listOf(t))
                                 i >= 0 -> chosen.removeAt(i)
-                                chosen.size < GameBind.MAX_BINDS -> chosen += t
+                                chosen.size < maxKeys -> chosen += t
                             }
                         }
                     }
@@ -811,6 +817,16 @@ private fun KeyPicker(
             }
         }
     }
+}
+
+/** 键名；控制 Mac 时 Win 键写成 ⌘、Alt 写成 ⌥（和键盘上方的特殊键一样） */
+internal fun keyLabel(code: String, mac: Boolean, text: (Int) -> String): String = when {
+    !mac -> GameKeys.label(code, text)
+    code == "MetaLeft" -> "⌘"
+    code == "MetaRight" -> "R-⌘"
+    code == "AltLeft" -> "⌥"
+    code == "AltRight" -> "R-⌥"
+    else -> GameKeys.label(code, text)
 }
 
 @Composable

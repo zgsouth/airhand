@@ -457,6 +457,13 @@
     <string name="game_tip_edit">菜单 → 游戏按键 → 编辑布局：拖动摆放、换按键、调大小，也可以自己添加。</string>
 
     <!-- 快捷键 -->
+    <string name="shortcut_add">添加快捷键</string>
+    <string name="shortcut_edit">编辑</string>
+    <string name="shortcut_name">名称</string>
+    <string name="shortcut_pick">选择按键</string>
+    <string name="shortcut_move_up">上移</string>
+    <string name="shortcut_move_down">下移</string>
+    <string name="shortcut_done">完成</string>
     <string name="combo_ctrl_alt_del">Ctrl + Alt + Del</string>
     <string name="combo_alt_tab">Alt + Tab 切换窗口</string>
     <string name="combo_win">Win 开始菜单</string>
