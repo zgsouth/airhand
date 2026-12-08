@@ -221,6 +221,25 @@ jobs:
         working-directory: client
         run: npm ci
 
+      # 签名证书（可选）：配了 MACOS_CERT_P12 就用固定证书签，没配就还是 Tauri 的临时签名。
+      #
+      # 为什么要固定证书：macOS 的权限（屏幕录制、辅助功能、输入监控、本地网络）认的是**代码签名**，
+      # 不是 App 路径或名字。临时签名（ad-hoc）每次编译的 cdhash 都不同，系统就把每次安装当成
+      # 一个新 App，权限全部作废、要重新勾选。固定证书后覆盖安装就是真正的升级。
+      #
+      # 三个 secret：MACOS_CERT_P12（p12 的 base64）、MACOS_CERT_PASSWORD、MACOS_SIGNING_IDENTITY
+      - name: 导入签名证书
+        if: ${{ secrets.MACOS_CERT_P12 != '' }}
+        run: |
+          {
+            echo "APPLE_CERTIFICATE<<__CERT__"
+            echo "${{ secrets.MACOS_CERT_P12 }}"
+            echo "__CERT__"
+            echo "APPLE_CERTIFICATE_PASSWORD=${{ secrets.MACOS_CERT_PASSWORD }}"
+            echo "APPLE_SIGNING_IDENTITY=${{ secrets.MACOS_SIGNING_IDENTITY }}"
+          } >> "$GITHUB_ENV"
+          echo "已配置签名证书：${{ secrets.MACOS_SIGNING_IDENTITY }}"
+
       - name: 编译 Apple Silicon 包
         working-directory: client
         env:
@@ -228,6 +247,16 @@ jobs:
           VITE_AIRHAND_ACCOUNT_API: ${{ env.VITE_AIRHAND_ACCOUNT_API }}
           VITE_AIRHAND_ACCOUNT_USER: ${{ env.VITE_AIRHAND_ACCOUNT_USER }}
         run: npm run tauri build -- --bundles app,dmg
+
+      # 签名没生效的话这里能直接看出来（Authority 是证书名）
+      - name: 检查签名结果
+        run: |
+          APP="client/src-tauri/target/release/bundle/macos/Airhand.app"
+          echo "--- codesign ---"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -E "Identifier|Authority|Signature|TeamIdentifier" || true
+          if codesign -dv "$APP" 2>&1 | grep -q "Signature=adhoc"; then
+            echo "::warning::当前是临时签名（ad-hoc）：覆盖安装后权限会被重置。配好证书 secret 即可解决"
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
