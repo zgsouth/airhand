@@ -12,5 +12,16 @@
 	<!-- 控制端：读取本机麦克风。 -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Airhand sends your voice to the remote computer when you turn on the microphone in a connection. 在连接里打开麦克风时，Airhand 把你的声音发给对方电脑。</string>
+	<!-- 账号服务（account-api）是局域网里的明文 HTTP（http://192.168.x.x:8080），控制台的 WebView
+	     用 fetch 请求它。ATS 默认拦明文 HTTP，而例外域名（NSExceptionDomains）填不了 IP，只能整体放开：
+	     只为了能连自建的账号服务，别的请求仍然只走 TLS。 -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<!-- macOS 15 起访问局域网设备要用户授权，没有这条说明会直接失败 -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Airhand connects to your self-hosted account server and to computers on the same network. 连接你自建的账号服务和同一网络里的电脑。</string>
 </dict>
 </plist>
