@@ -28,8 +28,8 @@ struct ConnectView: View {
                         terminalCard(t)
                     }
                     codeCard
+                    // 登录卡片 / 账号设备（account-api）。这个 fork 去掉了本机记录的「我的设备」
                     AccountSection(app: app)
-                    devices
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)

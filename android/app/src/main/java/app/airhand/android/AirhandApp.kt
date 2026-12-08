@@ -13,8 +13,10 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import app.airhand.android.controller.ControllerClient
 import app.airhand.android.controller.RemoteSession
 import app.airhand.android.controller.TerminalSession
+import app.airhand.android.core.AccountManager
 import app.airhand.android.core.CrashLog
 import app.airhand.android.core.Native
+import app.airhand.android.data.AccountStore
 import app.airhand.android.data.DeviceStore
 import app.airhand.android.data.GameStore
 import app.airhand.android.data.HostCodeStore
@@ -31,6 +33,9 @@ class AirhandApp : Application() {
     lateinit var settings: SettingsStore
         private set
     lateinit var devices: DeviceStore
+        private set
+    /** 账号登录态（见 AccountManager、docs/account.zh-CN.md） */
+    lateinit var accounts: AccountStore
         private set
     lateinit var hostCodes: HostCodeStore
         private set
@@ -65,12 +70,15 @@ class AirhandApp : Application() {
         Native.init(if (BuildConfig.DEBUG) "debug,quinn=info,rustls=info" else "info,quinn=warn")
         settings = SettingsStore(this)
         devices = DeviceStore(this)
+        accounts = AccountStore(this)
         hostCodes = HostCodeStore(this)
         pairing = PairingStore(this)
         games = GameStore(this)
         shortcuts = ShortcutStore(this)
         controller = ControllerClient(settings)
         clipboard = Clipboard(this)
+        // 账号：恢复上次的登录态，登录着就开始心跳
+        AccountManager.init(this)
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = controller.setForeground(true)

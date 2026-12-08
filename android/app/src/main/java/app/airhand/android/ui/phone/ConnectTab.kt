@@ -356,31 +356,20 @@ fun ConnectTab(modifier: Modifier, snackbar: SnackbarHostState, onOpenSettings: 
             }
         }
 
-        item { SectionTitle(stringResource(R.string.my_devices)) }
-        if (devices.isEmpty()) {
-            item { EmptyDevices() }
-        }
-        items(devices, key = { it.code }) { d ->
-            DeviceRow(
-                d,
-                connecting = busyCode == d.code || termBusyCode == d.code,
-                waiting = waitingCode == d.code || termWaitingCode == d.code,
-                error = if (errorCode == d.code && code != d.code) error else null,
-                onClick = {
-                    if (waitingCode == d.code || busyCode == d.code) return@DeviceRow
-                    connect(d.code)
+        // 账号设备：登录后从 account-api 拉的列表（这个 fork 去掉了本机记录的「我的设备」）
+        item {
+            AccountSection(
+                onConnect = { c, pairing ->
+                    val parsed = Code.parse(c)
+                    if (parsed == null) {
+                        error = ctx.getString(R.string.problem_invalid_code)
+                        errorCode = c
+                    } else {
+                        error = null
+                        errorCode = null
+                        app.startSession(parsed, viewOnly = false, pairing = pairing)
+                    }
                 },
-                onTerminal = {
-                    if (termWaitingCode == d.code || termBusyCode == d.code) return@DeviceRow
-                    openTerminal(d.code)
-                },
-                onCancel = { if (termWaitingCode == d.code) app.endTerminal() else app.endSession() },
-                onRename = { renaming = d },
-                onCopy = {
-                    app.clipboard.write(Code.format(d.code))
-                    scope.launch { snackbar.showSnackbar(ctx.getString(R.string.copied)) }
-                },
-                onDelete = { deleting = d },
             )
         }
     }

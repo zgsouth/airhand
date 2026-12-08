@@ -595,4 +595,22 @@
     <string name="tv_scale_fit">Fit</string>
     <string name="tv_scale_fill">Fill (crop edges)</string>
     <string name="tv_scale_stretch">Stretch</string>
+    <!-- 账号（account-api） -->
+    <string name="account_devices">账号设备</string>
+    <string name="account_signed_out">登录后可以看到同一个账号下的其他设备，点一下就能连</string>
+    <string name="account_username">账号</string>
+    <string name="account_password">密码</string>
+    <string name="account_server">服务器地址</string>
+    <string name="account_sign_in">登录</string>
+    <string name="account_signing_in">登录中…</string>
+    <string name="account_logout">退出登录</string>
+    <string name="account_refresh">刷新</string>
+    <string name="account_loading">正在拉取设备列表…</string>
+    <string name="account_empty">这个账号下还没有别的设备</string>
+    <string name="account_delete">从账号里删除这台设备</string>
+    <string name="account_delete_confirm">确认删除</string>
+    <string name="account_self_offline">本机还没登记（打开共享后会自动登记）</string>
+    <string name="account_err_network">连不上账号服务，检查地址和网络</string>
+    <string name="account_err_auth">账号或密码不对</string>
+    <string name="account_err_server">账号服务出错了：%1$s</string>
 </resources>

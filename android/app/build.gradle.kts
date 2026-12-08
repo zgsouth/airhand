@@ -32,6 +32,8 @@ fun setting(prop: String, env: String): String? =
 // 中转服务器地址和证书指纹的默认值编译进程序（和桌面版一样），装好之后可以在"设置"里改
 val defaultServer = setting("airhand.server", "AIRHAND_SERVER") ?: "127.0.0.1:4433"
 val defaultFingerprint = setting("airhand.serverFp", "AIRHAND_SERVER_FP") ?: ""
+// 账号服务（account-api）地址：CI 用 AIRHAND_ACCOUNT_API 注入，登录卡片里也能手改
+val defaultAccountApi = setting("airhand.accountApi", "AIRHAND_ACCOUNT_API") ?: ""
 run {
     // 指纹写错了在构建时就报错（规则与 airhand_link::net::parse_fingerprint 相同）
     val hexDigits = "0123456789abcdef"
@@ -61,7 +63,8 @@ android {
         versionCode = appVersionCode
         versionName = appVersion
         buildConfigField("String", "DEFAULT_SERVER", "\"${defaultServer.replace("\"", "")}\"")
-        buildConfigField("String", "DEFAULT_SERVER_FP", "\"${defaultFingerprint.trim()}\"")
+        buildConfigField("String", "DEFAULT_SERVER_FP", "\"${defaultFingerprint.trim()}\")
+        buildConfigField("String", "ACCOUNT_API", "\"${defaultAccountApi.trim().replace("\"", "")}\"")
         ndk { abiFilters += rustAbis }
     }
 
