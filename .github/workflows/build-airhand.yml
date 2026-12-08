@@ -248,7 +248,7 @@ jobs:
           KEYCHAIN="$RUNNER_TEMP/airhand-signing.keychain-db"
           KEYCHAIN_PASS="$(uuidgen)"
           P12="$RUNNER_TEMP/cert.p12"
-          printf '%s' "$CERT_P12" | openssl base64 -d -A -out "$P12"
+          printf '%s' "$CERT_P12" | /usr/bin/openssl base64 -d -A -out "$P12"
 
           security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
@@ -261,7 +261,9 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
 
           # 自签名证书必须设为信任，否则 find-identity -v 里不出现，Tauri 解析不到身份
-          openssl pkcs12 -in "$P12" -clcerts -nokeys -passin "pass:$CERT_PASSWORD" \
+          # 用系统自带的 LibreSSL：钥匙串导出的 p12 是 RC2-40-CBC（老算法），
+          # OpenSSL 3（Homebrew 装的）默认不加载 legacy provider，读不了
+          /usr/bin/openssl pkcs12 -in "$P12" -clcerts -nokeys -passin "pass:$CERT_PASSWORD" \
             -out "$RUNNER_TEMP/cert.pem" 2>/dev/null || true
           if [ -s "$RUNNER_TEMP/cert.pem" ]; then
             sudo security add-trusted-cert -d -r trustRoot \
