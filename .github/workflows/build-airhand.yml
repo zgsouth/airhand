@@ -288,6 +288,18 @@ jobs:
             "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" > /dev/null
       - uses: gradle/actions/setup-gradle@v6
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      # 远程终端页面要从 client/node_modules 拷 xterm.js（见 android/app/build.gradle.kts），
+      # 缺了 Gradle 会报 "run npm ci in client/ first" 并中止构建
+      - name: 取 xterm.js
+        working-directory: client
+        run: npm ci --no-audit --no-fund --omit=dev --ignore-scripts
+
       # AIRHAND_ACCOUNT_API 这里照旧导出，但 Kotlin 侧还没有代码读它（原生界面没接账号登录）；
       # 以后接入时在 android/app/build.gradle.kts 里
       #   buildConfigField("String", "ACCOUNT_API", "\"${System.getenv("AIRHAND_ACCOUNT_API") ?: ""}\"")
@@ -350,6 +362,17 @@ jobs:
 
       - name: 安装 XcodeGen
         run: brew install xcodegen
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      # ios/scripts/terminal-page.sh 同样要 client/node_modules 里的 xterm.js，缺了直接报错
+      - name: 取 xterm.js
+        working-directory: client
+        run: npm ci --no-audit --no-fund --omit=dev --ignore-scripts
 
       # 不设 TEAM_ID：产出 ad-hoc 签名的 IPA，安装前要自己重签（见 docs/ios.md）
       # build-ipa.sh 从环境变量读取 AIRHAND_ACCOUNT_API，写进 Info.plist 的 AirhandAccountAPI 键，
