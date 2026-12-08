@@ -1,0 +1,8 @@
+node_modules
+npm-debug.log
+data
+account-data
+*.tar
+*.tar.gz
+.env
+.DS_Store

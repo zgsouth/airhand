@@ -1,0 +1,122 @@
+# account-api
+
+AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码登录、设备注册、心跳、设备列表、配对码按需下发。
+
+- 服务端只存“设备元数据 + 加密后的配对码”，不参与 AirHand 的 QUIC 传输和端到端加密。
+- 配对码用 AES-256-GCM 静态加密落库，列表接口永远不返回配对码，只有 `/device/credential` 按需解密一次。
+- token 用 HMAC-SHA256 自签，无 `exp`，永不过期；换 `TOKEN_SECRET` 即可让所有旧 token 失效。
+- **带 CORS 头**：客户端是 Tauri 窗口（`tauri://localhost`）或网页版，都是跨源请求。只用 Bearer token、
+  不用 cookie，所以 `Access-Control-Allow-Origin: *` 是安全的。少了这几个头，浏览器会直接拦掉请求，
+  表现是客户端报“网络错误”而服务端日志干干净净。
+- **按“控制码 + 配对码”去重**：`device_uuid` 是客户端自己生成的（桌面端放 `localStorage`、iOS 放
+  `account.json`），重装、清了应用数据都会换一个新的 uuid，同一台机器就会登记出好几行
+  （只有桌面端和 iOS 会登记，网页端不参与）。判“同一台设备”看两条，命中一条就算：
+  1. **控制码相同**——服务器分配的，跟着这台机器不变（被控端重启、升级都不变）；
+  2. **设备名相同且配对码相同**——兜住“删了 `[code]` 让服务器重新分配、控制码变了”的情况。
+     两条要同时满足：6 位配对码是随机的，单看它会撞车（1/10^6），撞了两台机器会互相删记录。
+  配对码本身不能当唯一键（用户可以随时更换配对码，换完还是同一台设备）。注册时先删掉重复行再写自己
+  这一条（响应里带 `deduped` 条数），启动时也把整张表收一遍（日志打印 `[device] 去重：…`）。
+  全是服务端的事，客户端不用改。
+
+## 接口
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/auth/login` | 否 | `{username,password}` → `{token}` |
+| POST | `/device/register` | Bearer | `{device_uuid,device_name,control_code,pairing_code}`，按 uuid upsert，并按控制码删掉同码的其它 uuid（返回 `deduped` 条数） |
+| POST | `/device/heartbeat` | Bearer | `{device_uuid}`，更新 last_seen |
+| GET | `/device/list` | Bearer | 设备列表（uuid / 名字 / 控制码 / last_seen），不含配对码、不含在线状态 |
+| GET | `/device/credential?device_uuid=` | Bearer | 按需返回明文 `pairing_code` |
+| DELETE | `/device?device_uuid=` | Bearer | 删除设备（可选，清理脏数据用） |
+| GET | `/healthz` | 否 | 健康检查，返回 `{ok,version}` |
+
+## 环境变量
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `AUTH_USERNAME` / `AUTH_PASSWORD` | 是 | 固定账号密码，明文比较 |
+| `TOKEN_SECRET` | 是 | 签发 token 的密钥，随机长字符串 |
+| `DEVICE_SECRET` | 是 | 配对码加密密钥，**32 字节 base64**（`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`） |
+| `DB_PATH` | 否 | 默认 `/data/account.db` |
+| `PORT` | 否 | 默认 `8080` |
+
+`TOKEN_SECRET` 和 `DEVICE_SECRET` 必须不同。
+
+## 构建（M1/M2 Mac 上打 x86 镜像）
+
+```bash
+# --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
+# 老版本 Docker 的 docker load 会认为这是多架构索引而报错
+docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+  -t account-api:0.2.0 --load .
+
+docker image inspect account-api:0.2.0 --format '{{.Architecture}}'   # 应为 amd64
+```
+
+国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
+
+镜像里没有编译工具链：better-sqlite3 用 GitHub 上的 linux-x64 预编译二进制（prebuild-install）。
+如果哪天拿不到预编译包，Dockerfile 顶部注释里写了改成源码编译的两行。
+
+## 导出 / 导入
+
+Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来的 tar 是 **OCI 布局**
+（`blobs/sha256/...`），只有 Docker 25+ 能直接 `docker load`。绿联 NAS 常见是 24.x，所以这里
+转换成 **legacy 布局**（`manifest.json` + `<sha>.json` + `<sha>.tar`），通吃老版本：
+
+```bash
+# Mac 上：先按上面构建，再导出 OCI 包
+docker save account-api:0.2.0 -o /tmp/oci.tar
+
+# 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
+docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
+  --override-arch amd64 --override-os linux \
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.2.0
+```
+
+NAS 上：
+
+```bash
+docker load -i account-api-amd64.tar
+# 或直接吃压缩包，docker load 会自动识别 gzip
+docker load -i account-api-amd64.tar.gz
+```
+
+绿联 NAS 的「镜像 → 导入」用 `account-api-amd64.tar`（UI 一般只认未压缩的 tar）；
+文件太大传得慢就先传 `.tar.gz`，在 NAS 上 `gunzip` 一下再导入。
+
+## NAS 部署
+
+镜像导入后 tag 就是 `account-api:0.2.0`，与 `docker-compose.yml` 里的 `image:` 一致，直接：
+
+```bash
+cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET
+docker compose up -d
+docker compose logs -f account-api   # 看到 listening on :8080 即可
+docker compose exec account-api node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>r.json()).then(console.log)"
+```
+
+**用 NAS 的「Compose 项目」界面粘贴的话，改用 `docker-compose.nas.yml`**——那一版去掉了
+YAML 锚点（`&logging` / `*logging`）、去掉了 `${VAR:?必须填}` 插值（因此不依赖 `.env`），
+并补上 `version:` 顶层键。这三样是老一些的 `docker-compose` / NAS 校验器最容易判「无效配置」的地方。
+密钥已经预生成在里面，改 `AUTH_PASSWORD` 就能跑。
+
+几个容易踩的点：
+
+- **`./account-data` 目录权限**：容器以 root 运行，若宿主目录属主不是 root 且不可写，
+  SQLite 会报 `SQLITE_CANTOPEN`。用 `chmod 777 ./account-data` 或 `chown 0:0` 都行。
+- **`TOKEN_SECRET` / `DEVICE_SECRET` 一旦定下就不能换**：换前者所有客户端 token 失效（要重新登录），
+  换后者已存的配对码全部解不开（要重新注册设备）。备份时把 `.env` 和 `./account-data` 一起备。
+- **端口**：默认 8080，和 NAS 上其它服务冲突就改 `ports` 左边，例如 `"18080:8080"`，
+  客户端那边对应写 `http://NAS_IP:18080`。
+- **防火墙**：AirHand 走 UDP 4433，account-api 走 TCP 8080，两个都要放行（内网也一样）。
+
+## 验证
+
+```bash
+TOKEN=$(curl -s -X POST http://127.0.0.1:8080/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"myuser","password":"你的密码"}' | sed 's/.*"token":"\([^"]*\)".*/\1/')
+
+curl -s http://127.0.0.1:8080/device/list -H "Authorization: Bearer $TOKEN"
+```

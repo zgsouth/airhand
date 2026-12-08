@@ -1,0 +1,39 @@
+services:
+  airhand:
+    image: airhand-server:0.4.0
+    container_name: airhand-server
+    restart: unless-stopped
+    ports:
+      - "4433:4433/udp"
+    volumes:
+      # 自签证书 + SQLite 控制码库。不能删：换证书会让所有已编译的客户端连不上。
+      - ./data:/data
+    environment:
+      RUST_LOG: info
+      # airhand 这一项是网页控制台走 Docker 内网服务名连过来时用的主机名，别去掉
+      AIRHAND_CERT_NAMES: ${AIRHAND_CERT_NAMES:-airhand,localhost}
+      AIRHAND_MAX_SESSIONS: ${AIRHAND_MAX_SESSIONS:-4}
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # ===== 新增：账号 + 设备目录服务 =====
+  account-api:
+    image: account-api:0.2.0
+    container_name: account-api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"          # 内网 HTTP，客户端访问这个端口；冲突就改成 "18080:8080"
+    volumes:
+      - ./account-data:/data # SQLite 放这里，备份就是拷这个目录
+    environment:
+      AUTH_USERNAME: ${AUTH_USERNAME:-myuser}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-change-me}
+      # 签发 token 用的随机长字符串，只放环境变量，别提交到 Git
+      TOKEN_SECRET: ${TOKEN_SECRET:?TOKEN_SECRET is required}
+      # 配对码静态加密密钥，必须是 32 字节的 base64
+      DEVICE_SECRET: ${DEVICE_SECRET:?DEVICE_SECRET is required}
+      DB_PATH: /data/account.db
+    logging: *logging

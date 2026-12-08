@@ -1,0 +1,59 @@
+# 绿联 / 群晖等 NAS 的「Compose 项目」界面用这一份。
+#
+# 和 docker-compose.yml 的区别，都是为了兼容 NAS 上那个比较挑的校验器：
+#   1. 带 version: 顶层键（老版 docker-compose v1 和不少 NAS 界面要求有它）
+#   2. 不用 YAML 锚点（&logging / *logging 不是所有解析器都认）
+#   3. 不用 ${VAR:?必须填} 插值，也就不依赖同目录的 .env 文件
+#   4. 值全部写死在本文件里 —— 所以别把它提交到任何公开仓库
+#
+# 端口说明：4434:8080 表示「NAS 的 4434 端口 → 容器里的 8080」。
+# 客户端（以及 GitHub secret AIRHAND_ACCOUNT_API）要填 NAS 的 4434 那个：
+#   http://192.168.110.176:4434
+
+version: "3.8"
+
+services:
+
+  airhand:
+    image: airhand-server:0.4.0
+    container_name: airhand-server
+    restart: unless-stopped
+    ports:
+      - "4433:4433/udp"
+    volumes:
+      # 自签证书 + SQLite 控制码库。不能删：换证书会让所有已编译的客户端连不上。
+      - ./data:/data
+    environment:
+      RUST_LOG: "info"
+      # airhand 这一项是网页控制台走 Docker 内网服务名连过来时用的主机名，别去掉
+      AIRHAND_CERT_NAMES: "airhand,localhost"
+      AIRHAND_MAX_SESSIONS: "4"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  account-api:
+    image: account-api:0.2.0
+    container_name: account-api
+    restart: unless-stopped
+    ports:
+      # NAS 的 4434 → 容器的 8080。4434 被占用就换一个，客户端地址跟着改。
+      - "4434:8080"
+    volumes:
+      # SQLite 放这里，备份就是拷这个目录（要和下面的 DEVICE_SECRET 一起备份）
+      - ./account-data:/data
+    environment:
+      AUTH_USERNAME: "myuser"
+      AUTH_PASSWORD: "改成你的固定密码"
+      # 签发 token 用，换掉会让所有客户端 token 立刻失效（要重新登录）
+      TOKEN_SECRET: "zv8BY3E4isP7ZIe/+h9UsufwiPSipQlno908d3vyCBk="
+      # 配对码静态加密密钥，必须是 32 字节 base64；换掉会让已存的配对码全部解不开
+      DEVICE_SECRET: "Fy57CEonDbr15kogwzGJCvzMtT2PgUYr8uaSWOxq7JI="
+      DB_PATH: "/data/account.db"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

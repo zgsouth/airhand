@@ -1,0 +1,6 @@
+# 密钥与数据不进仓库（部署时在服务器上放一份 .env）
+.env
+account-data/
+node_modules/
+*.tar
+*.tar.gz
