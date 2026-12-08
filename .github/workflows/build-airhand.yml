@@ -229,8 +229,11 @@ jobs:
       #
       # 三个 secret：MACOS_CERT_P12（p12 的 base64）、MACOS_CERT_PASSWORD、MACOS_SIGNING_IDENTITY
       #
-      # 注意：GitHub Actions 的 if 里不能用 secrets 上下文，所以这里不用 if，
-      # 而是把 secret 传进 env，在脚本里判断——没配就跳过，仍然走 Tauri 的临时签名。
+      # 不用 Tauri 自带的 APPLE_CERTIFICATE：它只把 p12 导进临时钥匙串，自签名证书没设信任，
+      # `security find-identity -v` 就看不到它，最后报 "failed to resolve signing identity"。
+      # 这里自己做：建钥匙串 → 导入 p12 → 把证书设为信任 → 只把身份名交给 Tauri。
+      #
+      # 注意：GitHub Actions 的 if 里不能用 secrets 上下文，所以判断放在脚本里。
       - name: 导入签名证书
         env:
           CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
@@ -241,14 +244,41 @@ jobs:
             echo "没有配置 MACOS_CERT_P12，继续用临时签名（覆盖安装后权限会被重置）"
             exit 0
           fi
-          {
-            echo "APPLE_CERTIFICATE<<__CERT__"
-            echo "$CERT_P12"
-            echo "__CERT__"
-            echo "APPLE_CERTIFICATE_PASSWORD=$CERT_PASSWORD"
-            echo "APPLE_SIGNING_IDENTITY=$CERT_IDENTITY"
-          } >> "$GITHUB_ENV"
-          echo "已配置签名证书：$CERT_IDENTITY"
+
+          KEYCHAIN="$RUNNER_TEMP/airhand-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          P12="$RUNNER_TEMP/cert.p12"
+          printf '%s' "$CERT_P12" | openssl base64 -d -A -out "$P12"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security import "$P12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          # 不加这个，codesign 会弹权限框（CI 上没人点）→ 签名失败
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+
+          # 自签名证书必须设为信任，否则 find-identity -v 里不出现，Tauri 解析不到身份
+          openssl pkcs12 -in "$P12" -clcerts -nokeys -passin "pass:$CERT_PASSWORD" \
+            -out "$RUNNER_TEMP/cert.pem" 2>/dev/null || true
+          if [ -s "$RUNNER_TEMP/cert.pem" ]; then
+            sudo security add-trusted-cert -d -r trustRoot \
+              -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem" || true
+          else
+            echo "::warning::p12 里没有证书（只有私钥？）——导出时请选「证书」那一行，p12 才会带上证书"
+          fi
+
+          echo "--- 可用的代码签名身份 ---"
+          security find-identity -v -p codesigning "$KEYCHAIN" || true
+
+          if security find-identity -v -p codesigning "$KEYCHAIN" | grep -qF "$CERT_IDENTITY"; then
+            echo "APPLE_SIGNING_IDENTITY=$CERT_IDENTITY" >> "$GITHUB_ENV"
+            echo "已启用签名：$CERT_IDENTITY"
+          else
+            echo "::warning::钥匙串里找不到身份「$CERT_IDENTITY」，这次退回临时签名（检查 secret 是否和证书 CN 完全一致）"
+          fi
 
       - name: 编译 Apple Silicon 包
         working-directory: client
