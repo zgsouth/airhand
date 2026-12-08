@@ -3,13 +3,20 @@
 // 和下面的"我的设备"区别：我的设备是本机记下来的（config.toml），换台电脑就看不到；
 // 账号设备存在服务器上，同一账号的每台电脑都看得到，配对码也在服务器上，点一下就能连，
 // 不用再手输配对码。
+import { useState } from "react";
 import { type AccountDevice } from "../lib/account";
-import { connectAccountDevice, refreshAccountDevices, registerThisDevice, signOut } from "../lib/actions";
+import {
+  connectAccountDevice,
+  deleteAccountDevice,
+  refreshAccountDevices,
+  registerThisDevice,
+  signOut,
+} from "../lib/actions";
 import { api } from "../lib/api";
 import { fmtCode } from "../lib/devices";
 import { useT } from "../lib/i18n";
 import { useStore } from "../lib/store";
-import { IconLogout, IconMonitor, IconRefresh, IconUser, IconWarn } from "./Icons";
+import { IconClose, IconLogout, IconMonitor, IconRefresh, IconUser, IconWarn } from "./Icons";
 
 export function AccountDevices({ disabled }: { disabled: boolean }) {
   const t = useT();
@@ -106,6 +113,20 @@ export function AccountDevices({ disabled }: { disabled: boolean }) {
 function AccountDeviceItem({ d, disabled, own }: { d: AccountDevice; disabled: boolean; own: boolean }) {
   const t = useT();
   const title = d.device_name?.trim() || fmtCode(d.control_code);
+  // 删除要点两下：第一下把按钮变成"确认？"，3 秒内再点才真删。不做弹窗，
+  // 免得和现有的 ConfirmDialog（只处理退出/切换模式）纠缠
+  const [confirming, setConfirming] = useState(false);
+  const askDelete = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (disabled) return;
+    if (!confirming) {
+      setConfirming(true);
+      globalThis.setTimeout(() => setConfirming(false), 3000);
+      return;
+    }
+    setConfirming(false);
+    void deleteAccountDevice(d);
+  };
   return (
     <div
       role="button"
@@ -126,6 +147,16 @@ function AccountDeviceItem({ d, disabled, own }: { d: AccountDevice; disabled: b
       </span>
       <span className="device-actions">
         <IconMonitor size={14} />
+        <button
+          type="button"
+          className={`device-del ${confirming ? "confirming" : ""}`}
+          disabled={disabled}
+          title={t("accountDevices.delete")}
+          aria-label={t("accountDevices.delete")}
+          onClick={askDelete}
+        >
+          {confirming ? t("accountDevices.deleteConfirm") : <IconClose size={12} />}
+        </button>
       </span>
     </div>
   );

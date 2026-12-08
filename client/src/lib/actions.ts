@@ -368,3 +368,23 @@ export async function connectAccountDevice(d: account.AccountDevice): Promise<vo
   }
   await openSession(d.control_code, settings, { pairing });
 }
+
+/**
+ * 从账号里删掉一台设备（只删服务器上的登记）。
+ *
+ * 删完立刻重拉列表；那台电脑如果还活着，它下一次登记（45 秒心跳周期）会把记录重新写回来——
+ * 这是刻意的：删除的语义是「清掉这条脏记录」，不是「禁止这台电脑上线」。
+ */
+export async function deleteAccountDevice(d: account.AccountDevice): Promise<void> {
+  const st = store.get();
+  if (!st.account.user) return;
+  store.setAccount({ busy: true });
+  try {
+    await account.deleteDevice(d.device_uuid);
+    await refreshAccountDevices();
+  } catch (e) {
+    const err = account.toAccountError(e);
+    if (err.kind === "unauthorized") return signOut();
+    store.setAccount({ busy: false, error: { kind: err.kind, detail: err.message } });
+  }
+}

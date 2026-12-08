@@ -29,6 +29,8 @@ export default {
   "accountDevices.selfNotHosting": "这台电脑已登记到账号。现在没在共享，别的设备能看到它、但要等你关掉控制台才能连上",
   "accountDevices.retry": "重新登记",
   "accountDevices.thisDevice": "本机",
+  "accountDevices.delete": "从账号里删除这台设备",
+  "accountDevices.deleteConfirm": "确认？",
 
   // 通用
   "common.connecting": "连接中…",
