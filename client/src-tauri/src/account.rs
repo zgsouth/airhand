@@ -41,7 +41,9 @@ fn path() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         // 配置在安装目录里（给所有用户安装时是 SYSTEM 的），用户的登录态放自己的 AppData
-        Some(dirs::data_dir()?.join("Airhand").join(FILE_NAME))
+        // （dirs 这个依赖只在非 Windows 目标里声明，这里直接用 APPDATA 环境变量）
+        let base = std::env::var_os("APPDATA").map(PathBuf::from)?;
+        Some(base.join("Airhand").join(FILE_NAME))
     }
     #[cfg(not(windows))]
     {
