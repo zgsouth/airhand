@@ -222,6 +222,15 @@ export function listDevices(): Promise<AccountDevice[]> {
   return call<AccountDevice[]>("/device/list");
 }
 
+/**
+ * 从账号里删掉一台设备（account-api 的 `DELETE /device?device_uuid=`）。
+ * 只删服务器上的登记，不影响那台电脑本身：它下次登记（控制台/App 起来）又会重新出现。
+ * 返回的 `deleted` 是实际删掉的条数，0 表示服务器上本来就没有这条。
+ */
+export function deleteDevice(uuid: string): Promise<{ ok: boolean; deleted: number }> {
+  return call(`/device?device_uuid=${encodeURIComponent(uuid)}`, { method: "DELETE" });
+}
+
 /** 取某台设备的配对码（连接时按需取，平时不落到这台电脑上） */
 export async function credential(uuid: string): Promise<string | null> {
   const r = await call<{ pairing_code?: string }>(`/device/credential?device_uuid=${encodeURIComponent(uuid)}`);

@@ -29,6 +29,8 @@ const en: Record<MsgKey, Msg> = {
   "accountDevices.selfNotHosting": "This computer is registered. It isn't hosting right now, so other devices can see it but can only connect once you close the console",
   "accountDevices.retry": "Register again",
   "accountDevices.thisDevice": "this one",
+  "accountDevices.delete": "Remove this device from the account",
+  "accountDevices.deleteConfirm": "Sure?",
 
   "common.connecting": "Connecting…",
   "common.disconnected": "Disconnected",

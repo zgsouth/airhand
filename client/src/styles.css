@@ -1587,6 +1587,34 @@ kbd {
 .device-item:focus-within .device-actions {
   display: flex;
 }
+/* 账号设备行尾的删除：默认只是个 ×，点一下变成「确认？」再点才删 */
+.device-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.device-del:hover:not(:disabled) {
+  background: var(--hover, rgba(128, 128, 128, 0.15));
+  color: var(--danger, #e5484d);
+}
+.device-del.confirming {
+  background: var(--danger, #e5484d);
+  color: #fff;
+  white-space: nowrap;
+}
+.device-del:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 .nt-known {
   margin-left: 10px;
   font-weight: 500;
