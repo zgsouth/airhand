@@ -63,6 +63,10 @@ fn pipe_name(session: u32) -> String {
 pub struct AgentStatus {
     pub host: HostStatus,
     pub autostart: bool,
+    /// 被控端现在用的中转服务器设置。托盘的控制台跟着它：控制台里改了服务器设置，被控端写进配置文件、换好了，
+    /// 托盘这边再换（见 [`ToAgent::SetServer`]）
+    #[serde(default)]
+    pub server: Option<crate::config::ServerChoice>,
 }
 
 /// 托盘 → 被控端
@@ -91,9 +95,23 @@ pub enum ToAgent {
     SetLanguage {
         lang: crate::i18n::Lang,
     },
-    /// 托盘菜单里的"结束远程后锁屏"（见 `crate::host::ending`）：写进 config.toml，马上生效
+    /// 主窗口的设置里选的外观（见 `crate::theme`）：写进 config.toml，窗口由托盘自己换
+    SetTheme {
+        theme: crate::theme::Theme,
+    },
+    /// 主窗口的设置里的"结束远程后锁屏"（见 `crate::host::ending`）：写进 config.toml，马上生效
     SetLockOnEnd {
         on: bool,
+    },
+    /// 托盘菜单里的"允许远程终端"（见 `crate::host::terminal`）：写进 config.toml，马上生效
+    SetRemoteTerminal {
+        on: bool,
+    },
+    /// 控制台里改的中转服务器设置：写进 config.toml，被控端马上用新的设置重新连接，
+    /// 然后在 [`AgentStatus::server`] 里告诉托盘（托盘的控制台随之换过去）。被控端自己再检查一遍
+    SetServer {
+        server: String,
+        fingerprint: String,
     },
 }
 
@@ -211,11 +229,15 @@ async fn serve_tray(pipe: NamedPipeServer, hub: StatusHub, agent: Agent) -> Resu
     let mut lines = BufReader::new(r).lines();
     let mut hub_rx = hub.subscribe();
     let mut auto_rx = agent.autostart.subscribe();
+    let mut link_rx = crate::config::watch_link();
     let mut last: Option<AgentStatus> = None;
     loop {
         let status = AgentStatus {
             host: hub_rx.borrow_and_update().host.clone(),
             autostart: *auto_rx.borrow_and_update(),
+            server: Some(crate::config::ServerChoice::of(
+                &link_rx.borrow_and_update(),
+            )),
         };
         if last.as_ref() != Some(&status) {
             send_line(&mut w, &status).await?;
@@ -224,6 +246,7 @@ async fn serve_tray(pipe: NamedPipeServer, hub: StatusHub, agent: Agent) -> Resu
         tokio::select! {
             r = hub_rx.changed() => r?,
             r = auto_rx.changed() => r?,
+            r = link_rx.changed() => r?,
             line = lines.next_line() => {
                 let Some(line) = line? else { return Ok(()) };
                 match serde_json::from_str::<ToAgent>(&line) {
@@ -270,10 +293,40 @@ async fn handle(msg: ToAgent, agent: &Agent, hub: &StatusHub) {
                 Err(e) => warn!("can't save the UI language: {e}"),
             }
         }
+        ToAgent::SetTheme { theme } => {
+            let r = tokio::task::spawn_blocking(move || crate::config::save_theme(theme)).await;
+            match r {
+                Ok(Ok(())) => info!(theme = theme.code(), "theme saved"),
+                Ok(Err(e)) => warn!("can't save the theme: {e:#}"),
+                Err(e) => warn!("can't save the theme: {e}"),
+            }
+        }
         ToAgent::SetLockOnEnd { on } => {
             let hub = hub.clone();
             let _ =
                 tokio::task::spawn_blocking(move || crate::host::set_lock_on_end(&hub, on)).await;
+        }
+        ToAgent::SetRemoteTerminal { on } => {
+            let hub = hub.clone();
+            let _ =
+                tokio::task::spawn_blocking(move || crate::host::terminal::save_allowed(&hub, on))
+                    .await;
+        }
+        ToAgent::SetServer {
+            server,
+            fingerprint,
+        } => {
+            // 写进配置文件、换好了之后，状态里的服务器设置跟着变（serve_tray 看着它），托盘随之换过去
+            let r = tokio::task::spawn_blocking(move || {
+                let choice = crate::config::ServerChoice::new(&server, &fingerprint)?;
+                crate::config::set_server(&choice)
+            })
+            .await;
+            match r {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => warn!("can't change the relay server: {e:#}"),
+                Err(e) => warn!("can't change the relay server: {e}"),
+            }
         }
         ToAgent::SetAutostart { on } => {
             let r = tokio::task::spawn_blocking(move || {
@@ -339,12 +392,14 @@ async fn run(
 ) {
     let name = pipe_name(my_session());
     let mut seen_running = false;
-    // 断开期间选的界面语言：连上之后先发它，不然就没记进配置文件
+    // 断开期间选的界面语言、外观：连上之后先发，不然就没记进配置文件
     let mut lang = None;
-    loop {
+    let mut theme = None;
+        loop {
         match open(&name) {
             Ok(pipe) => {
-                if let Err(e) = talk(pipe, &hub, &mut rx, &mut seen_running, lang.take()).await {
+                let first = [lang.take(), theme.take()];
+                if let Err(e) = talk(pipe, &hub, &mut rx, &mut seen_running, first).await {
                     debug!("lost the connection to the host: {e:#}");
                 }
                 hub.send_modify(|s| {
@@ -360,10 +415,12 @@ async fn run(
             }
             Err(_) => {}
         }
-        // 断开期间的命令作废，选的界面语言除外（只留最后一次）
+        // 断开期间的命令作废，选的界面语言、外观、更新的设置除外（只留最后一次）
         while let Ok(msg) = rx.try_recv() {
-            if matches!(msg, ToAgent::SetLanguage { .. }) {
-                lang = Some(msg);
+            match msg {
+                ToAgent::SetLanguage { .. } => lang = Some(msg),
+                ToAgent::SetTheme { .. } => theme = Some(msg),
+                _ => {}
             }
         }
         let (state, console) = tokio::task::spawn_blocking(|| {
@@ -450,11 +507,11 @@ async fn talk(
     hub: &StatusHub,
     rx: &mut mpsc::UnboundedReceiver<ToAgent>,
     seen_running: &mut bool,
-    first: Option<ToAgent>,
+    first: [Option<ToAgent>; 2],
 ) -> Result<()> {
     let (r, mut w) = tokio::io::split(pipe);
     let mut lines = BufReader::new(r).lines();
-    if let Some(msg) = first {
+    for msg in first.into_iter().flatten() {
         send_line(&mut w, &msg).await?;
     }
     loop {
@@ -463,6 +520,10 @@ async fn talk(
                 let Some(line) = line? else { return Ok(()) };
                 let st: AgentStatus = serde_json::from_str(&line)?;
                 *seen_running = true;
+                // 控制台跟着被控端用同一个服务器（控制台里改了服务器设置时，被控端换好了才到这里）
+                if let Some(server) = &st.server {
+                    crate::config::apply_server(server);
+                }
                 hub.send_modify(|s| {
                     s.host = st.host;
                     s.service = Some(ServiceStatus {
@@ -537,5 +598,34 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(cmd, Some(HostCmd::NewCode)));
+
+        // 控制台里改了服务器设置：被控端再检查一遍、换好，状态里的服务器设置跟着变（托盘据此换过去）。
+        // 不对的设置不换
+        let current = || crate::config::ServerChoice::of(&crate::config::link());
+        let before = current();
+        assert_eq!(first.server.as_ref(), Some(&before));
+        send_line(
+            &mut w,
+            &ToAgent::SetServer {
+                server: "no port".into(),
+                fingerprint: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+        send_line(
+            &mut w,
+            &ToAgent::SetServer {
+                server: " relay.example.net:4433 ".into(),
+                fingerprint: "AB".repeat(32),
+            },
+        )
+        .await
+        .unwrap();
+        let changed = next().await.server.unwrap();
+        assert_eq!(changed.server, "relay.example.net:4433");
+        assert_eq!(changed.fingerprint, "ab".repeat(32));
+        assert_eq!(current(), changed);
+        crate::config::apply_server(&before);
     }
 }

@@ -1,12 +1,14 @@
 package app.airhand.android.controller
 
 import app.airhand.android.core.Codec
+import app.airhand.android.core.GamepadSupport
 import app.airhand.android.core.PrivacyState
 import app.airhand.android.core.Quality
 import app.airhand.android.core.SystemAction
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -96,6 +98,8 @@ class ProtocolTest {
             Input.releaseAll(),
             Input.touch(1, Input.DOWN, 0.25f, 0.75f),
             Input.system(SystemAction.BACK),
+            Input.gamepad(1, PadState(buttons = XInput.A or XInput.DPAD_UP, rightTrigger = 255, leftX = -32768, leftY = 32767, rightY = -1)),
+            Input.gamepadRemoved(1),
         )
         assertEquals(want.length(), have.size)
         for (i in have.indices) assertSame(want.get(i), have[i])
@@ -114,12 +118,52 @@ class ProtocolTest {
         assertSame(want["clipboard"], Commands.clipboard(3, "hi"))
         assertSame(want["privacy"], Commands.privacy(3, true))
         assertSame(want["disconnect"], Commands.disconnect(3))
+        // 远程终端（TerminalSession）
+        assertSame(want["terminalOpen"], Commands.terminalOpen(3, 1, 120, 40, "0f".repeat(16) to 4096L))
+        assertSame(want["terminalInput"], Commands.terminalInput(3, 1, "ls\r"))
+        assertSame(want["terminalResize"], Commands.terminalResize(3, 1, 80, 24))
+        assertSame(want["terminalAck"], Commands.terminalAck(3, 1, 8192))
+        assertSame(want["terminalClose"], Commands.terminalClose(3, 1))
+        // 新开的终端：resume 是 null（Rust 那边可以不写）
+        assertTrue(Commands.terminalOpen(3, 2, 80, 24, null).isNull("resume"))
         // Android 不用的：画面确认走 Native.ctlAck，剪贴板由自己同步，还不能把手机的麦克风交给对方，
         // 只看对方的一个显示器（同时看几个是 view），手机的剪贴板换成文字时不用撤回分享的文件（分享不是复制）
         assertEquals(
             setOf("ack", "clipboardSync", "clipboardCleared", "mic", "view"),
-            want.keys - setOf("input", "settings", "keyframe", "display", "audio", "clipboard", "privacy", "disconnect"),
+            want.keys - setOf(
+                "input", "settings", "keyframe", "display", "audio", "clipboard", "privacy", "disconnect",
+                "terminalOpen", "terminalInput", "terminalResize", "terminalAck", "terminalClose",
+            ),
         )
+    }
+
+    /** 终端会话：连接选项里带着 terminal（ConnectOptions::terminal），不带时是普通的远程画面 */
+    @Test
+    fun terminalConnectOption() {
+        val q = Quality(30, 4000, 1080, true, Codec.H264)
+        assertTrue(Commands.connect("123456", null, q, terminal = true).getBoolean("terminal"))
+        assertFalse(Commands.connect("123456", null, q).has("terminal"))
+    }
+
+    /** 终端的输入切成几条发时不拆开代理对（和桌面的 term-text.ts 一样） */
+    @Test
+    fun terminalInputChunks() {
+        val s = "ab\uD83D\uDE42cd"
+        assertEquals(2, TerminalSession.cut(s, 3))
+        assertEquals(2, TerminalSession.cut(s, 2))
+        assertEquals(4, TerminalSession.cut(s, 4))
+        assertEquals(s.length, TerminalSession.cut(s, 99))
+        val long = "命令\uD83D\uDE42".repeat(1000) + "\r"
+        for (max in listOf(1, 2, 3, 7, 64, 4096)) {
+            val parts = TerminalSession.chunks(long, max)
+            assertEquals("max $max", long, parts.joinToString(""))
+            for (p in parts) {
+                assertTrue("max $max: ${p.length}", p.length <= maxOf(max, 2))
+                assertFalse(Character.isHighSurrogate(p.last()))
+                assertFalse(Character.isLowSurrogate(p.first()))
+            }
+        }
+        assertEquals(emptyList<String>(), TerminalSession.chunks("", 10))
     }
 
     /** 会话事件 `privacy` 的状态（Rust 的 `PrivacyState`，camelCase）；不认识的当作开不了 */
@@ -136,6 +180,44 @@ class ProtocolTest {
         assertEquals(
             listOf(PrivacyState.OFF, PrivacyState.STARTING, PrivacyState.ON, PrivacyState.FAILED),
             PrivacyState.entries.filter { it.usable },
+        )
+    }
+
+    /** 会话事件 `gamepad` 的状态（Rust 的 `GamepadSupport`，camelCase）；不认识的当作不支持 */
+    @Test
+    fun gamepadStatesMatchRust() {
+        assertEquals(
+            listOf("unsupported", "noDriver", "noPermission", "ready", "failed"),
+            GamepadSupport.entries.map { it.wire },
+        )
+        for (s in GamepadSupport.entries) assertEquals(s, GamepadSupport.fromWire(s.wire))
+        assertEquals(GamepadSupport.UNSUPPORTED, GamepadSupport.fromWire("somethingNew"))
+        assertEquals(listOf(GamepadSupport.READY, GamepadSupport.FAILED), GamepadSupport.entries.filter { it.usable })
+    }
+
+    /** 手柄：-1..1 换成 XInput 的范围，摇杆的小抖动不算变了，按钮变了的不和前面的合并（和控制台的 gamepad.ts 一样） */
+    @Test
+    fun gamepadStatesConvertAndCoalesce() {
+        assertEquals(-32768, PadState.stick(-1f))
+        assertEquals(32767, PadState.stick(1f))
+        assertEquals(16384, PadState.stick(0.5f))
+        assertEquals(255, PadState.trigger(2f))
+        val rest = PadState()
+        assertTrue(rest.differs(null))
+        assertTrue(PadState(leftX = 1).differs(rest))
+        assertFalse(PadState(leftX = 1000 + PadState.STICK_STEP - 1).differs(PadState(leftX = 1000)))
+        assertTrue(PadState(buttons = XInput.B).differs(rest))
+        val pending = ArrayList<Any>()
+        for (e in listOf(
+            Input.gamepad(0, PadState(leftX = 1)), Input.gamepad(0, PadState(leftX = 2)),
+            Input.gamepad(0, PadState(buttons = XInput.A, leftX = 3)), Input.gamepad(1, PadState(buttons = XInput.A)),
+        )) {
+            Input.append(pending, e)
+        }
+        assertSame(
+            JSONArray().put(Input.gamepad(0, PadState(leftX = 2))).put(Input.gamepad(0, PadState(buttons = XInput.A, leftX = 3)))
+                .put(Input.gamepad(1, PadState(buttons = XInput.A))),
+            JSONArray(pending),
         )
     }
 

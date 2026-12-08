@@ -6,8 +6,11 @@ pub(crate) mod clock;
 mod cursor;
 #[cfg(windows)]
 pub(crate) mod desktop;
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) mod dock;
 pub mod encoder;
 pub(crate) mod ending;
+pub(crate) mod gamepad;
 pub mod gate;
 mod input;
 #[cfg(target_os = "macos")]
@@ -19,6 +22,7 @@ mod power;
 #[cfg(target_os = "macos")]
 pub(crate) mod sck;
 mod session;
+pub(crate) mod terminal;
 pub mod virtual_display;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11;
@@ -150,8 +154,8 @@ pub(crate) fn missing_permission(e: &anyhow::Error) -> bool {
 
 /// 本机的控制码和取回它用的密钥（服务器分配的，固定不变，见 `airhand_proto::signal` 的"固定控制码"）。克隆出来的是同一份。
 ///
-/// 同一个进程里被控端会停下再启动：macOS / Linux 打开控制台时被控端停下，关掉控制台再启动（见
-/// [`crate::status::HOST_WITH_CONSOLE`]）。再启动时要接着用现在的控制码，所以服务器分配、更换控制码、换密钥时都记在这里，
+/// 同一个进程里被控端停下再启动时（托盘进程里被控端一直运行，现在只有测试这样做；以前 macOS / Linux 打开控制台时
+/// 被控端会停下）要接着用现在的控制码，所以服务器分配、更换控制码、换密钥时都记在这里，
 /// 不能再从 [`config::settings`] 拿：那是进程启动时读到的内容，之后的变化都不在里面——拿着它去取回，
 /// 刚装好（还没有控制码）时每次都会领到一个新的，更换过控制码时又会把换掉的旧控制码取回来。
 /// 只在内存里：配置文件写不进去时，这次运行里也不会丢
@@ -190,11 +194,14 @@ impl HostService {
         let lock_on_end = Some(ending::lock_on_end());
         // 不自动睡眠只有 macOS 有（菜单里只在知道现在的设置时显示）
         let prevent_sleep = cfg!(target_os = "macos").then(power::prevent_sleep);
+        let remote_terminal = Some(terminal::allowed());
         hub.send_if_modified(|s| {
-            let changed =
-                s.host.lock_on_end != lock_on_end || s.host.prevent_sleep != prevent_sleep;
+            let changed = s.host.lock_on_end != lock_on_end
+                || s.host.prevent_sleep != prevent_sleep
+                || s.host.remote_terminal != remote_terminal;
             s.host.lock_on_end = lock_on_end;
             s.host.prevent_sleep = prevent_sleep;
+            s.host.remote_terminal = remote_terminal;
             changed
         });
         let gate = DesktopGate::load(hub.clone());
@@ -235,31 +242,57 @@ async fn run(
     hub: StatusHub,
     gate: Arc<DesktopGate>,
     code: HostCode,
-    cmds: mpsc::UnboundedReceiver<HostCmd>,
+    mut cmds: mpsc::UnboundedReceiver<HostCmd>,
 ) {
     // 上次意外退出时虚拟显示器还启用着、防窥撤下的本机显示器还没放回来：先恢复，再接会话
     let _ = tokio::task::spawn_blocking(virtual_display::recover).await;
-    // 现在的控制码（第一次启动时是 config.toml 里保存的）：第一次连接就取回它
-    let reclaim = code.current();
     let events = Arc::new(TrayStatus {
         hub,
         gate: gate.clone(),
-        code,
+        code: code.clone(),
     });
-    airhand_link::host::run(
-        config::link(),
-        config::persistent(),
-        reclaim,
-        events,
-        move |inc| {
+    let mut links = config::watch_link();
+    loop {
+        let link = links.borrow_and_update().clone();
+        {
+            // 现在的控制码（第一次启动时是 config.toml 里保存的）：第一次连接就取回它
+            let reclaim = code.current();
+            // 换服务器时要把这一轮整个丢掉：命令经一个每轮新建的通道转过去
+            let (tx, rx) = mpsc::unbounded_channel();
             let gate = gate.clone();
-            async move {
-                let _ = session::run(inc, gate).await;
+            let host = airhand_link::host::run(
+                link,
+                config::persistent(),
+                reclaim,
+                events.clone(),
+                move |inc| {
+                    let gate = gate.clone();
+                    async move {
+                        let _ = session::run(inc, gate).await;
+                    }
+                },
+                rx,
+            );
+            tokio::pin!(host);
+            loop {
+                tokio::select! {
+                    // 不会结束（一直重连）
+                    () = &mut host => break,
+                    Some(cmd) = cmds.recv() => {
+                        let _ = tx.send(cmd);
+                    }
+                    // 控制台里换了服务器设置（见 config::set_server）
+                    Ok(()) = links.changed() => {
+                        info!("the relay server settings changed, reconnecting the host");
+                        break;
+                    }
+                }
             }
-        },
-        cmds,
-    )
-    .await;
+        }
+        // 旧的连接和它上面的会话已经随着上面那一轮结束了：托盘里的控制码、正在控制本机的控制端都清掉，
+        // 用新的设置重新连接（控制码照样先试着取回）
+        events.offline();
+    }
 }
 
 /// 被控端的状态写进托盘的 [`StatusHub`]，控制码记在 [`HostCode`] 里，并保存在 config.toml 里
@@ -313,6 +346,8 @@ impl HostEvents for TrayStatus {
     }
 
     fn kicked(&self, cmd: HostCmd) {
+        // 断线后留着等控制端接回来的终端也结束（开着的随会话结束）
+        terminal::kill_all();
         // 更换控制码：配对码也换一个，配对过的控制端全部忘掉（被断开的人不能拿着旧的配对连回来）
         if cmd == HostCmd::NewCode {
             self.gate.reset();
