@@ -300,9 +300,7 @@ jobs:
         working-directory: client
         run: npm ci --no-audit --no-fund --omit=dev --ignore-scripts
 
-      # AIRHAND_ACCOUNT_API 这里照旧导出，但 Kotlin 侧还没有代码读它（原生界面没接账号登录）；
-      # 以后接入时在 android/app/build.gradle.kts 里
-      #   buildConfigField("String", "ACCOUNT_API", "\"${System.getenv("AIRHAND_ACCOUNT_API") ?: ""}\"")
+      # AIRHAND_ACCOUNT_API 由 build.gradle.kts 读进 BuildConfig.ACCOUNT_API（登录卡片预填用）
       # Kotlin 在 Gradle 进程内编译：CI 只构建一次，没必要单开 Kotlin 守护进程
       - name: 编译 APK
         working-directory: android

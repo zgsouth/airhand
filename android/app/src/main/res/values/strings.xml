@@ -611,6 +611,7 @@
     <string name="account_delete_confirm">确认删除</string>
     <string name="account_self_offline">本机还没登记（打开共享后会自动登记）</string>
     <string name="account_err_network">连不上账号服务，检查地址和网络</string>
+    <string name="account_err_no_server">还没有填账号服务的地址</string>
     <string name="account_err_auth">账号或密码不对</string>
     <string name="account_err_expired">登录已失效，请退出登录后重新登录</string>
     <string name="account_err_server">账号服务出错了：%1$s</string>

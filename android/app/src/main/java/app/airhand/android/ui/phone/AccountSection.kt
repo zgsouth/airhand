@@ -252,7 +252,8 @@ private fun accountErrorText(
     detail: String?,
     signedIn: Boolean = false,
 ): String = when (kind) {
-    AccountException.Kind.NETWORK, AccountException.Kind.NO_SERVER -> stringResource(R.string.account_err_network)
+    AccountException.Kind.NETWORK -> stringResource(R.string.account_err_network)
+    AccountException.Kind.NO_SERVER -> stringResource(R.string.account_err_no_server)
     AccountException.Kind.UNAUTHORIZED ->
         stringResource(if (signedIn) R.string.account_err_expired else R.string.account_err_auth)
     AccountException.Kind.SERVER -> stringResource(R.string.account_err_server, detail.orEmpty())
