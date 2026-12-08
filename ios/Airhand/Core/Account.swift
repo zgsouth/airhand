@@ -272,9 +272,8 @@ final class Account {
             busy = false
             error = nil
         } catch AccountError.unauthorized {
-            // token 不管用了（服务器换了 TOKEN_SECRET？）：回未登录
-            signOut()
-            error = L.t("account_error_auth")
+            // token 不管用了（服务器换了 TOKEN_SECRET？）：只提示，不自动退出登录
+            error = L.t("account_error_expired")
             busy = false
         } catch {
             busy = false
@@ -307,8 +306,8 @@ final class Account {
                                          name: AppModel.deviceName(AppModel.shared.settings), code: code, pairing: pairing)
             selfState = .registered
         } catch AccountError.unauthorized {
-            signOut()
-            error = L.t("account_error_auth")
+            // 同上：只提示，不自动退出登录
+            error = L.t("account_error_expired")
         } catch {
             selfState = .cannot(message(error))
         }

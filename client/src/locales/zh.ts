@@ -588,6 +588,7 @@ export default {
   "account.selfNotHosting": "本机还没登记（切到被控端模式后会自动登记）",
   "account.errNetwork": "连不上账号服务，检查地址和网络",
   "account.errAuth": "账号或密码不对",
+  "account.errExpired": "登录已失效，请退出登录后重新登录",
   "account.errServer": "账号服务出错了：{detail}",
   "account.hostname": "本机名称",
 } satisfies Record<string, Msg>;

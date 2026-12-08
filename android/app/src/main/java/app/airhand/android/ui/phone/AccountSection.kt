@@ -91,7 +91,7 @@ fun AccountSection(
 
     state.error?.let {
         Text(
-            accountErrorText(it, state.errorDetail),
+            accountErrorText(it, state.errorDetail, signedIn = true),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
             modifier = modifier.padding(bottom = 6.dp),
@@ -245,9 +245,15 @@ private fun AccountDeviceCard(
     }
 }
 
+/** `signedIn`：已经登录着时 401 是 token 失效，不是账号密码错 */
 @Composable
-private fun accountErrorText(kind: AccountException.Kind, detail: String?): String = when (kind) {
+private fun accountErrorText(
+    kind: AccountException.Kind,
+    detail: String?,
+    signedIn: Boolean = false,
+): String = when (kind) {
     AccountException.Kind.NETWORK, AccountException.Kind.NO_SERVER -> stringResource(R.string.account_err_network)
-    AccountException.Kind.UNAUTHORIZED -> stringResource(R.string.account_err_auth)
+    AccountException.Kind.UNAUTHORIZED ->
+        stringResource(if (signedIn) R.string.account_err_expired else R.string.account_err_auth)
     AccountException.Kind.SERVER -> stringResource(R.string.account_err_server, detail.orEmpty())
 }

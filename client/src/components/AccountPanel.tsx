@@ -104,7 +104,7 @@ function DeviceList({ acc }: { acc: AccountState }) {
   if (acc.busy && !acc.loaded) return <p className="devices-empty">{t("account.loading")}</p>;
   return (
     <>
-      {acc.error && <p className="account-error">{accountErrorText(acc.error)}</p>}
+      {acc.error && <p className="account-error">{accountErrorText(acc.error, true)}</p>}
       {acc.self !== true && typeof acc.self === "string" && (
         <p className="devices-empty small">
           {acc.self === "hostOffline" || acc.self === "notHosting"
@@ -172,9 +172,13 @@ function DeviceRow({ d, disabled }: { d: AccountDevice; disabled: boolean }) {
   );
 }
 
-function accountErrorText(e: { kind: string; detail: string }): string {
+/**
+ * 错误文案。`signedIn`：已经登录着（后台拉列表失败）时 401 是「token 失效」，
+ * 不是「账号密码错」，别让用户以为是自己输错了。
+ */
+function accountErrorText(e: { kind: string; detail: string }, signedIn = false): string {
   const t = useT();
   if (e.kind === "network" || e.kind === "noServer") return t("account.errNetwork");
-  if (e.kind === "unauthorized") return t("account.errAuth");
+  if (e.kind === "unauthorized") return t(signedIn ? "account.errExpired" : "account.errAuth");
   return t("account.errServer", { detail: e.detail });
 }

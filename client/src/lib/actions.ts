@@ -399,7 +399,6 @@ export async function refreshAccountDevices(): Promise<void> {
     store.setAccount({ devices: list, busy: false, loaded: true, error: null });
   } catch (e) {
     const err = account.toAccountError(e);
-    if (err.kind === "unauthorized") return signOut();
     store.setAccount({ busy: false, loaded: true, error: { kind: err.kind, detail: err.message } });
   }
 }
@@ -438,7 +437,6 @@ export async function deleteAccountDevice(d: account.AccountDevice): Promise<voi
     await refreshAccountDevices();
   } catch (e) {
     const err = account.toAccountError(e);
-    if (err.kind === "unauthorized") return signOut();
     store.setAccount({ busy: false, error: { kind: err.kind, detail: err.message } });
   }
 }

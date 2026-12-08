@@ -92,10 +92,6 @@ object AccountManager {
             val list = AccountApi.listDevices(s.base, s.token)
             _state.value = _state.value.copy(devices = list, busy = false, loaded = true, error = null, errorDetail = null)
         } catch (e: AccountException) {
-            if (e.kind == AccountException.Kind.UNAUTHORIZED) {
-                signOut()
-                return
-            }
             _state.value = _state.value.copy(busy = false, loaded = true, error = e.kind, errorDetail = e.message)
         }
     }
@@ -109,10 +105,6 @@ object AccountManager {
             AccountApi.deleteDevice(s.base, s.token, device.uuid)
             refresh()
         } catch (e: AccountException) {
-            if (e.kind == AccountException.Kind.UNAUTHORIZED) {
-                signOut()
-                return
-            }
             _state.value = _state.value.copy(busy = false, error = e.kind, errorDetail = e.message)
         }
     }
