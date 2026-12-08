@@ -228,17 +228,27 @@ jobs:
       # 一个新 App，权限全部作废、要重新勾选。固定证书后覆盖安装就是真正的升级。
       #
       # 三个 secret：MACOS_CERT_P12（p12 的 base64）、MACOS_CERT_PASSWORD、MACOS_SIGNING_IDENTITY
+      #
+      # 注意：GitHub Actions 的 if 里不能用 secrets 上下文，所以这里不用 if，
+      # 而是把 secret 传进 env，在脚本里判断——没配就跳过，仍然走 Tauri 的临时签名。
       - name: 导入签名证书
-        if: ${{ secrets.MACOS_CERT_P12 != '' }}
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          CERT_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
         run: |
+          if [ -z "$CERT_P12" ]; then
+            echo "没有配置 MACOS_CERT_P12，继续用临时签名（覆盖安装后权限会被重置）"
+            exit 0
+          fi
           {
             echo "APPLE_CERTIFICATE<<__CERT__"
-            echo "${{ secrets.MACOS_CERT_P12 }}"
+            echo "$CERT_P12"
             echo "__CERT__"
-            echo "APPLE_CERTIFICATE_PASSWORD=${{ secrets.MACOS_CERT_PASSWORD }}"
-            echo "APPLE_SIGNING_IDENTITY=${{ secrets.MACOS_SIGNING_IDENTITY }}"
+            echo "APPLE_CERTIFICATE_PASSWORD=$CERT_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=$CERT_IDENTITY"
           } >> "$GITHUB_ENV"
-          echo "已配置签名证书：${{ secrets.MACOS_SIGNING_IDENTITY }}"
+          echo "已配置签名证书：$CERT_IDENTITY"
 
       - name: 编译 Apple Silicon 包
         working-directory: client
