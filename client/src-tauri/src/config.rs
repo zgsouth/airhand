@@ -13,7 +13,7 @@
 //!   （固定不变，见 `airhand_proto::signal` 的"固定控制码"）、控制台的"我的设备"（见 [`crate::devices`]），
 //!   Windows 上还有开机自动启动（macOS 上是登录时自动启动的记录，见 [`autostart_default_pending`]），
 //!   托盘菜单、控制台里选的界面语言（`language`，见 [`crate::i18n`]），托盘菜单里切换的结束远程后锁屏（`lock_on_end`）、允许远程终端（`remote_terminal`）、不自动睡眠（`prevent_sleep`，macOS）、远程控制时暂停隔空投送（`pause_awdl`，macOS），
-//!   托盘菜单、控制台里选的更新通道和要不要自动检查更新（`update_channel`、`check_updates`，见 [`crate::update`]）。所有数据都只在这一个文件里。位置（见 [`path`]）：
+//!   所有数据都只在这一个文件里。位置（见 [`path`]）：
 //!   * Windows：程序所在目录（安装目录）。为所有用户安装时文件由系统服务里的被控端维护（见 [`crate::winsvc`]），
 //!     托盘进程没有写权限，控制台保存设备时经命名管道交给它写；仅为当前用户安装时（见 `crate::winsvc::user`）
 //!     安装目录在用户自己的目录里，由托盘进程维护；
@@ -1943,47 +1943,6 @@ mod tests {
         assert!(parse(&again).unwrap().pause_awdl);
     }
 
-    /// 更新的设置默认是正式版、自动检查（模板里没有）；切换时记下，带说明，之后只改值；
-    /// 文件被删掉重新生成时接着用；认不出来的通道当作正式版
-    #[test]
-    fn update_settings_are_saved() {
-        use crate::update::Channel;
-        let tpl = template();
-        assert!(!tpl.contains("update_channel") && !tpl.contains("check_updates"));
-        let s = parse(&tpl).unwrap();
-        assert_eq!((s.update_channel, s.check_updates), (Channel::Stable, true));
-
-        let mut doc: DocumentMut = tpl.parse().unwrap();
-        put_update_channel(&mut doc, Channel::Prerelease);
-        put_check_updates(&mut doc, false);
-        let text = doc.to_string();
-        let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("missing {s:?}"));
-        assert!(
-            at(update_channel_note().lines().next().unwrap())
-                < at("update_channel = \"prerelease\"")
-        );
-        assert!(at("check_updates = false") < at("[code]"));
-        let s = parse(&text).unwrap();
-        assert_eq!(
-            (s.update_channel, s.check_updates),
-            (Channel::Prerelease, false)
-        );
-
-        put_update_channel(&mut doc, Channel::Stable);
-        let text = doc.to_string();
-        assert_eq!(text.matches("update_channel = ").count(), 1);
-        assert_eq!(parse(&text).unwrap().update_channel, Channel::Stable);
-
-        put_update_channel(&mut doc, Channel::Prerelease);
-        let again = parse(&regenerate(Some(&doc.to_string())).unwrap().to_string()).unwrap();
-        assert_eq!(
-            (again.update_channel, again.check_updates),
-            (Channel::Prerelease, false)
-        );
-
-        let odd = parse(&format!("update_channel = \"beta\"\n{tpl}")).unwrap();
-        assert_eq!(odd.update_channel, Channel::Stable);
-    }
 
     fn device(code: &str) -> crate::devices::Device {
         crate::devices::Device {
