@@ -273,13 +273,23 @@ jobs:
           fi
 
           echo "--- 可用的代码签名身份 ---"
-          security find-identity -v -p codesigning "$KEYCHAIN" || true
+          IDENTITIES="$(security find-identity -v -p codesigning "$KEYCHAIN" || true)"
+          echo "$IDENTITIES"
 
-          if security find-identity -v -p codesigning "$KEYCHAIN" | grep -qF "$CERT_IDENTITY"; then
-            echo "APPLE_SIGNING_IDENTITY=$CERT_IDENTITY" >> "$GITHUB_ENV"
-            echo "已启用签名：$CERT_IDENTITY"
+          # 优先按名字找；名字对不上（secret 写错、证书 CN 有额外字段）就退回用哈希，
+          # codesign 认哈希，比名字更不容易出错
+          LINE="$(echo "$IDENTITIES" | grep -F "$CERT_IDENTITY" | head -1)"
+          if [ -z "$LINE" ]; then
+            LINE="$(echo "$IDENTITIES" | grep -E '^[[:space:]]*[0-9]+\)' | head -1)"
+            [ -n "$LINE" ] && echo "::warning::找不到名字「$CERT_IDENTITY」，改用钥匙串里的第一个身份"
+          fi
+
+          if [ -n "$LINE" ]; then
+            ID_HASH="$(echo "$LINE" | awk '{print $2}')"
+            echo "APPLE_SIGNING_IDENTITY=$ID_HASH" >> "$GITHUB_ENV"
+            echo "签名身份：$LINE"
           else
-            echo "::warning::钥匙串里找不到身份「$CERT_IDENTITY」，这次退回临时签名（检查 secret 是否和证书 CN 完全一致）"
+            echo "::warning::钥匙串里没有任何可用于代码签名的身份，这次退回临时签名"
           fi
 
       - name: 编译 Apple Silicon 包
