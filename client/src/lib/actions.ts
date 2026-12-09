@@ -452,9 +452,10 @@ export async function deleteAccountDevice(d: account.AccountDevice): Promise<voi
 export function togglePinned(device: account.AccountDevice) {
   const pinned = store.get().account.pinned;
   const has = pinned.includes(device.device_uuid);
-  store.setPinned(
-    has ? pinned.filter((x) => x !== device.device_uuid) : [...pinned, device.device_uuid],
-  );
+  const next = has ? pinned.filter((x) => x !== device.device_uuid) : [...pinned, device.device_uuid];
+  store.setPinned(next);
+  // 存进 Rust（pinned.json）：隐私模式下 localStorage 重启就没了
+  account.savePinnedDevices(next);
 }
 
 /** 账号设备的显示顺序：置顶的在前（置顶之间、其余之间都保持服务器给的顺序） */

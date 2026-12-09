@@ -274,3 +274,30 @@ export async function hostIdentity(): Promise<HostIdentity | null> {
   if (!isTauri()) return null;
   return invoke<HostIdentity>("host_identity");
 }
+
+// ───────────────────────── 置顶（只在本机） ─────────────────────────
+
+/**
+ * 置顶的设备 uuid。
+ *
+ * 存在 Rust 那边（`pinned.json`）而不是 localStorage：控制台窗口是隐私模式建的，
+ * WebView 不落盘，localStorage 每次打开都是空的（登录态也是因为这个才存 Rust）。
+ */
+export async function pinnedDevices(): Promise<string[]> {
+  if (!isTauri()) return [];
+  try {
+    const list = await invoke<unknown>("account_pinned");
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch (e) {
+    console.warn("can't read the pinned devices", e);
+    return [];
+  }
+}
+
+/** 记下置顶列表（失败只影响下次打开，不影响这次的界面） */
+export function savePinnedDevices(list: string[]): void {
+  if (!isTauri()) return;
+  void invoke("account_pinned_save", { pinned: list }).catch((e) =>
+    console.warn("can't save the pinned devices", e),
+  );
+}

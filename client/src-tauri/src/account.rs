@@ -21,6 +21,8 @@ use crate::config::secret;
 
 /// 文件名（和 config.toml 放一起）
 const FILE_NAME: &str = "account.json";
+/// 置顶的设备 uuid（只在本机，见 [`pinned`]）
+const PINNED_FILE: &str = "pinned.json";
 
 /// 一次登录的全部状态。字段名用 camelCase：前端直接拿着用，不用再转换
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,21 +38,53 @@ pub struct Session {
     pub uuid: String,
 }
 
-/// 会话文件的位置
-fn path() -> Option<PathBuf> {
+/// 登录态文件与置顶文件都在这里
+fn path_of(file: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     {
         // 配置在安装目录里（给所有用户安装时是 SYSTEM 的），用户的登录态放自己的 AppData
         // （dirs 这个依赖只在非 Windows 目标里声明，这里直接用 APPDATA 环境变量）
         let base = std::env::var_os("APPDATA").map(PathBuf::from)?;
-        Some(base.join("Airhand").join(FILE_NAME))
+        Some(base.join("Airhand").join(file))
     }
     #[cfg(not(windows))]
     {
         // macOS：~/Library/Application Support/app.airhand.client/
         // Linux：$XDG_CONFIG_HOME/airhand/
-        Some(crate::config::path()?.parent()?.join(FILE_NAME))
+        Some(crate::config::path()?.parent()?.join(file))
     }
+}
+
+/// 会话文件的位置
+fn path() -> Option<PathBuf> {
+    path_of(FILE_NAME)
+}
+
+/// 置顶的设备 uuid：`pinned.json`，和登录态放一起。
+///
+/// 为什么不放 localStorage：控制台窗口是隐私模式建的，WebView 不落盘，localStorage 每次打开都是空的
+/// （登录态也是因为这一点才存在 Rust 这边）。置顶只影响本机显示顺序，不上传账号服务。
+pub fn pinned() -> Vec<String> {
+    let Some(path) = path_of(PINNED_FILE) else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<String>>(&text).unwrap_or_else(|e| {
+        tracing::warn!("can't read {}: {e}; dropping the pinned devices", path.display());
+        Vec::new()
+    })
+}
+
+/// 记下置顶列表
+pub fn save_pinned(list: &[String]) -> Result<()> {
+    let Some(path) = path_of(PINNED_FILE) else {
+        // 找不到用户目录：这次运行照样置顶，只是记不住
+        return Ok(());
+    };
+    write(&path, &serde_json::to_string_pretty(list)?)
+        .with_context(|| format!("can't save the pinned devices to {}", path.display()))
 }
 
 /// 读上次的登录态。没有（没登录过、或者文件坏了）就是 `None`：照常显示登录页

@@ -44,27 +44,6 @@ export interface AccountState {
   error: { kind: AccountErrorKind; detail: string } | null;
 }
 
-const PINNED_KEY = "airhand.account.pinned";
-
-/** 置顶列表（读不出来就是空的） */
-function loadPinned(): string[] {
-  try {
-    const raw = globalThis.localStorage?.getItem(PINNED_KEY);
-    const list = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-export function savePinned(pinned: string[]) {
-  try {
-    globalThis.localStorage?.setItem(PINNED_KEY, JSON.stringify(pinned));
-  } catch {
-    // 存不了就算了，这次运行照样置顶
-  }
-}
-
 function initialAccount(): AccountState {
   return {
     user: null,
@@ -73,7 +52,7 @@ function initialAccount(): AccountState {
     devices: [],
     loaded: false,
     self: null,
-    pinned: loadPinned(),
+    pinned: [],
     error: null,
   };
 }
@@ -417,11 +396,8 @@ export const store = {
   /** 登录成功 */
   signedIn: (user: string) =>
     set({ account: { ...initialAccount(), user, base: baseUrl(), loaded: false } }),
-  /** 置顶 / 取消置顶（只在本机生效） */
-  setPinned: (pinned: string[]) => {
-    savePinned(pinned);
-    set({ account: { ...state.account, pinned } });
-  },
+  /** 置顶列表变化（持久化由调用方负责，见 actions.togglePinned） */
+  setPinned: (pinned: string[]) => set({ account: { ...state.account, pinned } }),
   /** 退出登录：回到登录卡片（本机的"我的设备"不动） */
   signedOut: () => set({ account: initialAccount() }),
 

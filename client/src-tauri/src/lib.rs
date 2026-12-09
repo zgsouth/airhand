@@ -905,6 +905,23 @@ async fn account_session_save(session: account::Session) -> Result<(), Problem> 
         .map_err(|e| Problem::failed(format!("{e:#}")))
 }
 
+/// 置顶的账号设备（只在这台电脑上生效，见 `account::pinned`）
+#[tauri::command]
+async fn account_pinned() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(account::pinned)
+        .await
+        .unwrap_or_default()
+}
+
+/// 记下置顶列表
+#[tauri::command]
+async fn account_pinned_save(pinned: Vec<String>) -> Result<(), Problem> {
+    tauri::async_runtime::spawn_blocking(move || account::save_pinned(&pinned))
+        .await
+        .map_err(Problem::failed)?
+        .map_err(|e| Problem::failed(format!("{e:#}")))
+}
+
 /// 退出登录：删掉记下的登录态
 #[tauri::command]
 async fn account_session_clear() -> Result<(), Problem> {
@@ -1037,6 +1054,8 @@ pub fn run() {
             account_session,
             account_session_save,
             account_session_clear,
+            account_pinned,
+            account_pinned_save,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
