@@ -6,10 +6,7 @@
 # 版本号以 tag 为准：编译前用 .github/scripts/set-version.mjs 写进各端的清单文件（不提交）。
 # Android 的 versionCode 由版本号算出（0.4.0-rc.1 → 40001，0.4.0 → 40099，见 android/app/build.gradle.kts）。
 #
-# 自动更新：发布的客户端都编译进 AIRHAND_UPDATE_REPO = 这个仓库，从它的 Releases 检查更新：正式版通道只看标成 Latest 的，
-# 预发布版通道也看 Pre-release。客户端按下面的文件名找本平台的安装包，用 GitHub 记下的 SHA-256（没有时用 SHA256SUMS.txt）校验，
-# 所以改文件名时要一起改客户端（client/src-tauri/src/update/、android/.../core/Update.kt、ios/Airhand/Core/Updater.swift）。
-# Android 的自动更新要求每次用同一个密钥签名（配置下面的 ANDROID_KEYSTORE_*），否则系统装不上。
+# 这个 fork 没有自动更新：客户端不检查新版本，发布只提供安装包。
 #
 # 需要在仓库 Settings → Secrets and variables → Actions 里配置：
 #   Variables（必需）：AIRHAND_SERVER     中转服务器地址，如 relay.example.com:4433
@@ -35,7 +32,6 @@
 #
 # Docker 镜像（linux/amd64 + linux/arm64）推送到这个仓库的 GitHub Container Registry，显示在仓库首页右侧的 Packages 里：
 #   ghcr.io/<owner>/airhand-server       中转服务器（server/Dockerfile）
-#   ghcr.io/<owner>/airhand-web          网页控制台（web/Dockerfile）
 # 标签：每个版本都打 V（如 0.4.0-rc.1）；正式版另外更新 X.Y（如 0.4）和 latest。
 # 每个平台在原生机器上编译（不用 QEMU 模拟），先只按摘要推送、不打标签；所有平台都编译成功后，在 Publish 里公开 Release 之前
 # 合成多平台镜像、打上标签。用的是 GITHUB_TOKEN，不用另外配置 Secret。
@@ -60,7 +56,6 @@ env:
   AIRHAND_SERVER: ${{ vars.AIRHAND_SERVER }}
   AIRHAND_SERVER_FP: ${{ vars.AIRHAND_SERVER_FP }}
   # 自动更新从这个仓库的 Releases 取新版本（见文件开头）
-  AIRHAND_UPDATE_REPO: ${{ github.repository }}
   CARGO_TERM_COLOR: always
   # macOS / iOS 用的 Xcode（xcode-27 机器上装着的版本之一），和开发时用的一致
   XCODE_VERSION: "27.2"
@@ -120,8 +115,7 @@ jobs:
             echo "### Airhand $version"
             echo "- Pre-release: $prerelease"
             echo "- Server: \`$AIRHAND_SERVER\`"
-            echo "- Updates from: \`$AIRHAND_UPDATE_REPO\`"
-            echo "- Docker images: \`$registry/airhand-server\`, \`$registry/airhand-web\`"
+            echo "- Docker images: \`$registry/airhand-server\`, "
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ───────────── 桌面客户端 ─────────────
@@ -513,7 +507,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [server, web]
+        # web 控制台（web/Dockerfile）已经从仓库里删掉：只构建中转服务器的镜像
+        image: [server]
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -538,7 +533,6 @@ jobs:
         with:
           node-version: 24
 
-      # 网页控制台菜单里显示的版本号（web/Cargo.toml），和其它各端一样以 tag 为准
       - name: Set version
         run: node .github/scripts/set-version.mjs "$VERSION"
 
@@ -550,7 +544,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # 构建上下文是仓库根目录，和 docker-compose.yml / web/docker-compose.yml 一样。
+      # 构建上下文是仓库根目录，和 docker-compose.yml 一样。
       # org.opencontainers.image.source 把包关联到这个仓库（从 workflow 推送时 GitHub 也会自动关联）
       - name: Build and push
         id: build
@@ -655,9 +649,8 @@ jobs:
           | | Image |
           |---|---|
           | Relay server | \`$REGISTRY/airhand-server:$v\` |
-          | Web console | \`$REGISTRY/airhand-web:$v\` |
 
-          The repository's \`docker-compose.yml\` and \`web/docker-compose.yml\` use these images: upgrade with \`docker compose pull && docker compose up -d\` (back up the relay's \`data/\` first). See [Deployment → Images and upgrades](https://github.com/$GH_REPO/blob/$TAG/docs/deploy.md#images-and-upgrades).
+          The repository's \`docker-compose.yml\` uses this image: upgrade with \`docker compose pull && docker compose up -d\` (back up the relay's \`data/\` first). See [Deployment → Images and upgrades](https://github.com/$GH_REPO/blob/$TAG/docs/deploy.md#images-and-upgrades).
 
           EOF
           cat notes.md
@@ -675,7 +668,7 @@ jobs:
       - name: Tag Docker images
         run: |
           base="${VERSION%%-*}" # 0.4.0-rc.1 → 0.4.0
-          for image in server web; do
+          for image in server; do
             repo="$REGISTRY/airhand-$image"
             sources=()
             for f in digests/"$image"-*; do
@@ -691,7 +684,6 @@ jobs:
             fi
             case "$image" in
               server) desc="Airhand relay server" ;;
-              web) desc="Airhand web console: the controller in a container, used from a browser" ;;
             esac
             docker buildx imagetools create "${tags[@]}" \
               --annotation "index:org.opencontainers.image.title=airhand-$image" \
