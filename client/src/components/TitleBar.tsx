@@ -279,12 +279,11 @@ function ServerIndicator() {
   );
 }
 
-/** 设置：再点一次回到原来的页面。找到了新版本时齿轮上有个小点 */
+/** 设置：再点一次回到原来的页面 */
 function SettingsButton() {
   const t = useT();
   const on = useStore((s) => s.view === "settings");
-  const update = useStore((s) => (s.update?.enabled && s.update.state === "available" ? s.update.release.version : null));
-  const title = update ? `${t("tabs.settingsTip")} · ${t("update.badge", { version: update })}` : t("tabs.settingsTip");
+  const title = t("tabs.settingsTip");
   return (
     <button
       className={`title-btn ${on ? "on" : ""}`}
@@ -295,7 +294,6 @@ function SettingsButton() {
       onClick={() => store.openSettings()}
     >
       <IconSettings size={17} />
-      {update && <span className="title-dot" />}
     </button>
   );
 }

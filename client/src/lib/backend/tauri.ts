@@ -14,8 +14,6 @@ import type {
   SavedDevice,
   ServerConfig,
   ServerSettings,
-  UpdateStatus,
-  Updates,
   WindowFrame,
 } from "../api";
 import { ConsoleLink } from "../console";
@@ -57,15 +55,6 @@ const popoutFrames: PopoutFrames = {
 };
 
 /** 自动更新（见 src-tauri/src/update/）：状态由 Rust 维护，托盘菜单里的操作也会发 update-changed */
-const updates: Updates = {
-  status: () => invoke<UpdateStatus>("update_status"),
-  onChanged: (cb) => unlistenLater(listen<UpdateStatus>("update-changed", (e) => cb(e.payload))),
-  check: () => invoke<void>("update_check"),
-  install: () => invoke<void>("update_install"),
-  openPage: () => invoke<void>("update_open_page"),
-  setChannel: (channel) => invoke<void>("update_set_channel", { channel }),
-  setAutoCheck: (on) => invoke<void>("update_set_auto_check", { on }),
-};
 
 /** 中转服务器的设置（见 src-tauri/src/config.rs 的 set_server）：保存后本机的被控端和控制台用新的设置重新连接 */
 const serverSettings: ServerSettings = {
@@ -84,7 +73,6 @@ class DesktopConsole extends ConsoleLink implements Backend {
   readonly kind = "desktop" as const;
   readonly frame = windowFrame();
   readonly popouts = popoutFrames;
-  readonly updates = updates;
   readonly serverSettings = serverSettings;
   readonly host = host;
 

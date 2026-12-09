@@ -68,9 +68,6 @@ function Main() {
     // 本机的被控端（桌面版）：主页上的控制码、谁在控制本机，设置里本机的选项
     const unHost = api.host?.onChanged(store.setHost);
     void api.host?.state().then(store.setHost);
-    // 自动更新（桌面版）：设置里显示，找到新版本时齿轮上有个小点
-    const unUpdate = api.updates?.onChanged(store.setUpdate);
-    void api.updates?.status().then(store.setUpdate);
     void loadDevices();
     void supportedDecoders().then(store.setDecoders);
     const unStatus = api.onServerStatus(store.setServer);
@@ -109,7 +106,6 @@ function Main() {
       unOnline();
       unLang();
       unHost?.();
-      unUpdate?.();
       unClose?.();
       unWinFs();
       window.removeEventListener("keydown", onKey);

@@ -2,7 +2,7 @@
 // "我的设备"保存在 config.toml 里（见 actions.ts 的 saveDevices）；画面增强、本地光标、滚屏方式是这台电脑自己显示的偏好，
 // 和对方无关，存在 WebView / 浏览器的 localStorage 里；其余只在控制台打开期间有效。
 import { useCallback, useSyncExternalStore } from "react";
-import type { AppInfo, Codec, HostState, Problem, QualitySettings, SavedDevice, ServerState, UpdateStatus } from "./api";
+import type { AppInfo, Codec, HostState, Problem, QualitySettings, SavedDevice, ServerState } from "./api";
 import { fmtCode } from "./devices";
 import { ENHANCE_LEVELS, type EnhanceLevel } from "./enhance";
 import { SCROLL_STYLES, type ScrollStyle } from "./scroll-style";
@@ -21,7 +21,7 @@ export const isDesktop = (s: Session): s is RemoteSession => s.kind === "desktop
 export type View = "home" | "grid" | "settings" | string;
 
 /** 设置页的各部分 */
-export type SettingsSection = "general" | "host" | "server" | "updates" | "about";
+export type SettingsSection = "general" | "host" | "server" | "about";
 
 /**
  * 账号服务（见 lib/account.ts）的状态。没登录时 `user` 是 null，主页上显示登录卡片而不是账号设备。
@@ -120,8 +120,6 @@ interface State {
   app: AppInfo | null;
   /** 本机的被控端（桌面版）；网页版、还没读到时为 null */
   host: HostState | null;
-  /** 自动更新（桌面版）；网页版、还没读到时为 null */
-  update: UpdateStatus | null;
   decoders: Codec[];
   immersive: boolean;
   /** 画面增强（所有会话通用，见 enhance.ts） */
@@ -204,7 +202,6 @@ let state: State = {
   switchingServer: false,
   app: null,
   host: null,
-  update: null,
   decoders: ["h264"],
   immersive: false,
   enhance: loadEnhance(),
@@ -291,7 +288,6 @@ export const store = {
   },
   setApp: (app: AppInfo) => set({ app }),
   setHost: (host: HostState) => set({ host }),
-  setUpdate: (update: UpdateStatus) => set({ update }),
   setDecoders: (decoders: Codec[]) => set({ decoders }),
   setView: (view: View) => {
     if (view === "settings") return store.openSettings();

@@ -7,10 +7,10 @@
 // * 更新（桌面版，有更新源的构建才有）；
 // * 关于：版本、配置文件、快捷键、卸载（macOS）、退出 Airhand。
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { api, toProblem, type HostState, type Problem, type ServerConfig, type UpdateChannel, type UpdateStatus } from "../lib/api";
+import { api, toProblem, type HostState, type Problem, type ServerConfig } from "../lib/api";
 import { hostAction } from "../lib/actions";
-import { t, useT, type MsgKey } from "../lib/i18n";
-import { problemText, updateProblemText } from "../lib/messages";
+import { useT, type MsgKey } from "../lib/i18n";
+import { problemText } from "../lib/messages";
 import { OS } from "../lib/platform";
 import { normalizeFingerprint, validServer } from "../lib/server-config";
 import { serverStatus, store, useStore, type SettingsSection } from "../lib/store";
@@ -20,7 +20,6 @@ import {
   IconCheck,
   IconContrast,
   IconCopy,
-  IconDownload,
   IconInfo,
   IconLogOut,
   IconMonitor,
@@ -38,7 +37,6 @@ const SECTIONS: { id: SettingsSection; label: MsgKey; icon: typeof IconSettings 
   { id: "general", label: "settings.general", icon: IconSettings },
   { id: "host", label: "settings.host", icon: IconMonitor },
   { id: "server", label: "settings.server", icon: IconServer },
-  { id: "updates", label: "settings.updates", icon: IconDownload },
   { id: "about", label: "settings.about", icon: IconInfo },
 ];
 
@@ -46,10 +44,8 @@ export function SettingsView() {
   const t = useT();
   const current = useStore((s) => s.settingsSection);
   const host = useStore((s) => s.host);
-  const update = useStore((s) => s.update);
   const hasHost = !!api.host && !!host?.available;
-  const hasUpdates = !!api.updates && !!update?.enabled;
-  const shown = SECTIONS.filter((s) => (s.id === "host" ? hasHost : s.id === "updates" ? hasUpdates : true));
+  const shown = SECTIONS.filter((s) => (s.id === "host" ? hasHost : true));
   // 这一部分没有了（例如网页版没有本机）：显示第一部分
   const section = shown.some((s) => s.id === current) ? current : "general";
 
@@ -83,7 +79,6 @@ export function SettingsView() {
           >
             <s.icon size={16} />
             <span>{t(s.label)}</span>
-            {s.id === "updates" && update?.state === "available" && <span className="nav-dot" />}
           </button>
         ))}
       </nav>
@@ -92,7 +87,6 @@ export function SettingsView() {
           {section === "general" && <GeneralPage />}
           {section === "host" && host && <HostPage host={host} />}
           {section === "server" && <ServerPage />}
-          {section === "updates" && update && <UpdatesPage u={update} />}
           {section === "about" && <AboutPage />}
         </div>
       </div>
@@ -659,125 +653,6 @@ function ServerForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: (cfg
         </button>
       </div>
     </form>
-  );
-}
-
-// ───────────────────────── 更新 ─────────────────────────
-
-const CHANNELS: UpdateChannel[] = ["stable", "prerelease"];
-
-/**
- * 自动更新（桌面版，有更新源的构建才有）：现在怎么样、一个按钮（检查 / 更新 / 重试）、更新通道、自动检查。
- * 检查、下载、安装都在 Rust 里，这里只显示和转达
- */
-function UpdatesPage({ u }: { u: UpdateStatus }) {
-  const t = useT();
-  const updates = api.updates!;
-  const release = "release" in u ? u.release : null;
-  const pct = u.state === "downloading" && u.total > 0 ? Math.min(100, Math.floor((u.received * 100) / u.total)) : 0;
-  const showRestartHint = u.canInstall && (u.state === "available" || (u.state === "failed" && release));
-  return (
-    <>
-      <h1 className="page-title">{t("settings.updates")}</h1>
-      <Group>
-        <div className="row stack">
-          <div className="update-head">
-            <div className="row-text">
-              <div className={`update-state ${u.state}`} role={u.state === "failed" ? "alert" : undefined}>
-                {updateStateText(u)}
-                {release?.prerelease && <span className="badge warn">{t("update.prereleaseBadge")}</span>}
-              </div>
-              <div className="row-desc">{t("about.desktop", { version: u.current })}</div>
-            </div>
-            <UpdateButton u={u} />
-          </div>
-          {u.state === "downloading" && (
-            <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-              <div style={{ width: `${pct}%` }} />
-            </div>
-          )}
-          {release && (
-            <button className="text-btn left" onClick={() => void updates.openPage()}>
-              {t("update.notes")}
-            </button>
-          )}
-          {showRestartHint && <div className="row-desc">{t("update.restartHint")}</div>}
-          {!u.canInstall && release && <div className="row-desc">{t("update.manualHint")}</div>}
-        </div>
-      </Group>
-      <Group title={t("update.channel")} foot={t(`update.channelHint.${u.channel}` as const)}>
-        <Row title={t("update.channel")}>
-          <div className="segmented" role="group" aria-label={t("update.channel")}>
-            {CHANNELS.map((c) => (
-              <button
-                key={c}
-                className={u.channel === c ? "active" : ""}
-                aria-pressed={u.channel === c}
-                onClick={() => void updates.setChannel(c)}
-              >
-                {t(`update.channel.${c}` as const)}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <ToggleRow
-          title={t("update.auto")}
-          desc={t("update.autoHint")}
-          checked={u.autoCheck}
-          onChange={(on) => void updates.setAutoCheck(on)}
-        />
-      </Group>
-    </>
-  );
-}
-
-/** 更新现在怎么样了 */
-function updateStateText(u: UpdateStatus): string {
-  switch (u.state) {
-    case "idle":
-      return t("update.idle");
-    case "checking":
-      return t("update.checking");
-    case "upToDate":
-      return t("update.upToDate");
-    case "available":
-      return t("update.available", { version: u.release.version });
-    case "downloading": {
-      const pct = u.total > 0 ? Math.min(100, Math.floor((u.received * 100) / u.total)) : 0;
-      return t("update.downloading", { version: u.release.version, pct });
-    }
-    case "installing":
-      return t("update.installing", { version: u.release.version });
-    case "failed": {
-      const reason = updateProblemText(u.problem);
-      return u.release
-        ? t("update.failedInstall", { version: u.release.version, reason })
-        : t("update.failedCheck", { reason });
-    }
-  }
-}
-
-/** 找到了新版本是"更新"（不能自己装时是"去下载"），没能更新是"重试"，其它时候是"检查更新" */
-function UpdateButton({ u }: { u: UpdateStatus }) {
-  const t = useT();
-  const updates = api.updates;
-  if (!updates || u.state === "downloading" || u.state === "installing") return null;
-  const release = "release" in u ? u.release : null;
-  const manual = !u.canInstall || (u.state === "failed" && u.problem.kind === "noPermission");
-  if (release) {
-    const label = manual ? t("update.download") : t(u.state === "failed" ? "update.retry" : "update.install");
-    return (
-      <button className="primary-btn" onClick={() => void updates.install()}>
-        <IconDownload size={15} />
-        {label}
-      </button>
-    );
-  }
-  return (
-    <button className="ghost-btn" disabled={u.state === "checking"} onClick={() => void updates.check()}>
-      <IconRefresh size={14} className={u.state === "checking" ? "spin" : undefined} />
-      <span>{t("update.check")}</span>
-    </button>
   );
 }
 

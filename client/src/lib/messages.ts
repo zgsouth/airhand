@@ -9,7 +9,6 @@ import {
   type Platform,
   type Problem,
   type RemoteNotice,
-  type UpdateProblem,
 } from "./api";
 import { t } from "./i18n";
 import type { Session } from "./store";
@@ -47,11 +46,6 @@ export function problemText(p: Problem): string {
   return t(`problem.${kind}` as const, params);
 }
 
-/** 为什么没能更新（桌面版的自动更新，见 Rust 的 update::UpdateProblem） */
-export function updateProblemText(p: UpdateProblem): string {
-  const { kind, ...params } = p;
-  return t(`update.problem.${kind}` as const, params);
-}
 
 /** 对方能不能接手柄、为什么不能（手柄菜单、提示）。怎么装驱动、给权限按对方的平台说 */
 export function gamepadHint(state: GamepadSupport, platform: Platform | null, detail: string | null): string {
