@@ -155,6 +155,11 @@ final class Account {
     /// 本机在账号里的登记情况
     var selfState: SelfState = .unknown
 
+    /// 置顶的设备 uuid：只存在本机（UserDefaults），不同步给账号服务
+    private(set) var pinned: [String] = []
+
+    private static let pinnedKey = "account.pinned"
+
     /// 本机登记不上账号的原因（没在共享本机之类），已经是给人看的文案
     enum SelfState: Equatable {
         case unknown
@@ -171,6 +176,26 @@ final class Account {
     init() {
         login = SharedStore.read(file, as: AccountLogin.self) ?? AccountLogin()
         if login.base.isEmpty { login.base = BuildDefaults.accountAPI }
+        pinned = UserDefaults.standard.stringArray(forKey: Self.pinnedKey) ?? []
+    }
+
+    /// 置顶的设备排前面（两组内部保持服务器给的顺序）
+    var sortedDevices: [AccountDevice] {
+        guard !pinned.isEmpty else { return devices }
+        let set = Set(pinned)
+        return devices.filter { set.contains($0.uuid) } + devices.filter { !set.contains($0.uuid) }
+    }
+
+    func isPinned(_ device: AccountDevice) -> Bool { pinned.contains(device.uuid) }
+
+    /// 置顶 / 取消置顶（只在本机生效）
+    func togglePin(_ device: AccountDevice) {
+        if let i = pinned.firstIndex(of: device.uuid) {
+            pinned.remove(at: i)
+        } else {
+            pinned.append(device.uuid)
+        }
+        UserDefaults.standard.set(pinned, forKey: Self.pinnedKey)
     }
 
     var signedIn: Bool { login.signedIn }

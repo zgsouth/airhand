@@ -440,3 +440,29 @@ export async function deleteAccountDevice(d: account.AccountDevice): Promise<voi
     store.setAccount({ busy: false, error: { kind: err.kind, detail: err.message } });
   }
 }
+
+// ───────────────────────── 账号设备的置顶（只在本机） ─────────────────────────
+
+/**
+ * 置顶 / 取消置顶一台账号设备。
+ *
+ * 只记在这台电脑上（localStorage，见 store 的 setPinned），不发给账号服务——
+ * 从别的机器登录看到的是它自己的顺序。
+ */
+export function togglePinned(device: account.AccountDevice) {
+  const pinned = store.get().account.pinned;
+  const has = pinned.includes(device.device_uuid);
+  store.setPinned(
+    has ? pinned.filter((x) => x !== device.device_uuid) : [...pinned, device.device_uuid],
+  );
+}
+
+/** 账号设备的显示顺序：置顶的在前（置顶之间、其余之间都保持服务器给的顺序） */
+export function sortAccountDevices(
+  devices: account.AccountDevice[],
+  pinned: string[],
+): account.AccountDevice[] {
+  if (pinned.length === 0) return devices;
+  const set = new Set(pinned);
+  return [...devices.filter((d) => set.has(d.device_uuid)), ...devices.filter((d) => !set.has(d.device_uuid))];
+}

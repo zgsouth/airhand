@@ -3142,3 +3142,115 @@ label.row-title {
   opacity: 0.4;
   cursor: default;
 }
+
+/* ───────────── 账号设备：右键菜单、删除确认、置顶标记 ───────────── */
+
+/* 透明的全屏遮罩：点空白处关掉菜单 / 确认框 */
+.ctx-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.ctx-menu {
+  position: fixed;
+  min-width: 168px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.18);
+}
+
+.ctx-menu button {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ctx-menu button:hover {
+  background: var(--hover);
+}
+
+.ctx-menu button.danger {
+  color: var(--bad);
+}
+
+.ctx-menu button.danger:hover {
+  background: var(--bad-soft);
+}
+
+.confirm-box {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  min-width: 300px;
+  max-width: 380px;
+  padding: 18px 20px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.24);
+}
+
+.confirm-box h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.confirm-box p {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--text-2);
+  word-break: break-all;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.danger-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--bad);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.danger-btn:hover {
+  filter: brightness(1.06);
+}
+
+/* 置顶标记 */
+.device-pin {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-sm);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+.device-item.pinned .device-pin {
+  color: var(--primary);
+  border-color: var(--border-2);
+  background: var(--sunken);
+}

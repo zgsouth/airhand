@@ -194,7 +194,7 @@ struct AccountSection: View {
                     }
                 }
             } else {
-                ForEach(account.devices) { d in
+                ForEach(account.sortedDevices) { d in
                     AccountDeviceRow(app: app, device: d)
                 }
             }
@@ -223,29 +223,47 @@ private struct AccountDeviceRow: View {
         return false
     }
 
-    /// 左滑露出删除，点了再确认一次（不用 List：这个页面是 ScrollView 里的卡片）
+    /// 左滑露出「置顶 / 删除」，点删除再确认一次（不用 List：这个页面是 ScrollView 里的卡片）
     @State private var offset: CGFloat = 0
     @State private var confirmingDelete = false
 
-    private let actionWidth: CGFloat = 84
+    /// 单个操作按钮的宽度，滑到底露出两个
+    private let actionWidth: CGFloat = 76
+    private var maxOffset: CGFloat { actionWidth * 2 }
     private let corner: CGFloat = 18
 
     private var name: String { device.name.isEmpty ? Code.format(device.code) : device.name }
+    private var pinned: Bool { app.account.isPinned(device) }
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            // 滑开后露出来的删除按钮
-            Button {
-                confirmingDelete = true
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: actionWidth)
-                    .frame(maxHeight: .infinity)
+            // 滑开后露出来的两个操作
+            HStack(spacing: 0) {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { offset = 0 }
+                    app.account.togglePin(device)
+                } label: {
+                    Text(pinned ? L.t("account_unpin") : L.t("account_pin"))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: actionWidth)
+                        .frame(maxHeight: .infinity)
+                        .background(Theme.card)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    confirmingDelete = true
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: actionWidth)
+                        .frame(maxHeight: .infinity)
+                        .background(Theme.bad)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-            .background(Theme.bad)
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             .opacity(offset < -4 ? 1 : 0)
 
@@ -256,19 +274,19 @@ private struct AccountDeviceRow: View {
                         .onChanged { v in
                             // 只认横向往左的拖动，纵向交给外层的滚动
                             guard abs(v.translation.width) > abs(v.translation.height) else { return }
-                            offset = min(0, max(-actionWidth, v.translation.width))
+                            offset = min(0, max(-maxOffset, v.translation.width))
                         }
                         .onEnded { v in
-                            let open = v.translation.width < -actionWidth / 2
+                            let open = v.translation.width < -maxOffset / 2
                             withAnimation(.snappy(duration: 0.2)) {
-                                offset = open ? -actionWidth : 0
+                                offset = open ? -maxOffset : 0
                             }
                         }
                 )
         }
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .confirmationDialog(
-            L.t("delete"),
+            L.t("account_delete_title"),
             isPresented: $confirmingDelete,
             titleVisibility: .visible
         ) {
@@ -302,6 +320,13 @@ private struct AccountDeviceRow: View {
                 Button(L.t("cancel")) { app.closeSession() }
                     .buttonStyle(SecondaryButtonStyle(tint: Theme.sub))
             } else {
+                if pinned {
+                    Text(L.t("account_pinned_tag"))
+                        .font(.caption2)
+                        .foregroundStyle(Theme.sub)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Theme.stroke, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold)).foregroundStyle(Theme.faint)
             }

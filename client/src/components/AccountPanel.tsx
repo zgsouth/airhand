@@ -2,7 +2,7 @@
 //
 // 这是主页上唯一的设备列表——这个 fork 去掉了官方的「我的设备」（本机记录），
 // 换台电脑也能看到同样的列表，配对码在连接时才从服务器取。
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BUILTIN_BASE, baseUrl, type AccountDevice } from "../lib/account";
 import {
   connectAccountDevice,
@@ -10,11 +10,13 @@ import {
   refreshAccountDevices,
   signIn,
   signOut,
+  sortAccountDevices,
+  togglePinned,
 } from "../lib/actions";
 import { fmtCode } from "../lib/devices";
 import { useT } from "../lib/i18n";
 import { useStore, type AccountState } from "../lib/store";
-import { IconClose, IconLogOut, IconMonitor, IconRefresh } from "./Icons";
+import { IconLogOut, IconMonitor, IconRefresh } from "./Icons";
 
 export function AccountPanel() {
   const t = useT();
@@ -101,7 +103,15 @@ function SignInCard() {
 
 function DeviceList({ acc }: { acc: AccountState }) {
   const t = useT();
+  // 右键菜单（位置 + 是哪台）和删除确认框
+  const [menu, setMenu] = useState<{ x: number; y: number; d: AccountDevice } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AccountDevice | null>(null);
+
   if (acc.busy && !acc.loaded) return <p className="devices-empty">{t("account.loading")}</p>;
+
+  // 置顶的排在前面（只在本机生效，见 actions.togglePinned）
+  const list = sortAccountDevices(acc.devices, acc.pinned);
+
   return (
     <>
       {acc.error && <p className="account-error">{accountErrorText(acc.error, true)}</p>}
@@ -112,62 +122,171 @@ function DeviceList({ acc }: { acc: AccountState }) {
             : acc.self}
         </p>
       )}
-      {acc.devices.length === 0 ? (
+      {list.length === 0 ? (
         <p className="devices-empty">{t("account.empty")}</p>
       ) : (
         <div className="device-list">
-          {acc.devices.map((d) => (
-            <DeviceRow key={d.device_uuid} d={d} disabled={acc.busy} />
+          {list.map((d) => (
+            <DeviceRow
+              key={d.device_uuid}
+              d={d}
+              disabled={acc.busy}
+              pinned={acc.pinned.includes(d.device_uuid)}
+              onMenu={(x, y) => setMenu({ x, y, d })}
+            />
           ))}
         </div>
+      )}
+
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          pinned={acc.pinned.includes(menu.d.device_uuid)}
+          onClose={() => setMenu(null)}
+          onPin={() => {
+            togglePinned(menu.d);
+            setMenu(null);
+          }}
+          onDelete={() => {
+            setPendingDelete(menu.d);
+            setMenu(null);
+          }}
+        />
+      )}
+
+      {pendingDelete && (
+        <ConfirmDelete
+          device={pendingDelete}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            const d = pendingDelete;
+            setPendingDelete(null);
+            void deleteAccountDevice(d);
+          }}
+        />
       )}
     </>
   );
 }
 
-function DeviceRow({ d, disabled }: { d: AccountDevice; disabled: boolean }) {
+function DeviceRow({
+  d,
+  disabled,
+  pinned,
+  onMenu,
+}: {
+  d: AccountDevice;
+  disabled: boolean;
+  pinned: boolean;
+  onMenu: (x: number, y: number) => void;
+}) {
   const t = useT();
   const title = d.device_name?.trim() || fmtCode(d.control_code);
-  // 删除要点两下：第一下把按钮变成「确认？」，3 秒内再点才真删
-  const [confirming, setConfirming] = useState(false);
-  const askDelete = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (disabled) return;
-    if (!confirming) {
-      setConfirming(true);
-      globalThis.setTimeout(() => setConfirming(false), 3000);
-      return;
-    }
-    setConfirming(false);
-    void deleteAccountDevice(d);
-  };
   return (
     <div
       role="button"
       tabIndex={0}
-      className={`device-item ${disabled ? "disabled" : ""}`}
+      className={`device-item ${disabled ? "disabled" : ""} ${pinned ? "pinned" : ""}`}
       title={[title, fmtCode(d.control_code)].filter(Boolean).join(" · ")}
       onClick={() => !disabled && void connectAccountDevice(d)}
       onKeyDown={(e) => e.key === "Enter" && !disabled && void connectAccountDevice(d)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (disabled) return;
+        onMenu(e.clientX, e.clientY);
+      }}
     >
       <span className="avatar">{title.slice(0, 1).toUpperCase()}</span>
       <span className="device-meta">
         <span className="device-name">{title}</span>
         <span className="device-sub">{fmtCode(d.control_code)}</span>
       </span>
+      {pinned && <span className="device-pin">{t("account.pinnedTag")}</span>}
       <span className="device-actions">
         <IconMonitor size={14} />
-        <button
-          type="button"
-          className={`device-del ${confirming ? "confirming" : ""}`}
-          disabled={disabled}
-          title={t("account.delete")}
-          aria-label={t("account.delete")}
-          onClick={askDelete}
-        >
-          {confirming ? t("account.deleteConfirm") : <IconClose size={12} />}
-        </button>
       </span>
+    </div>
+  );
+}
+
+/** 右键菜单：置顶 / 取消置顶、删除。点别处、按 Esc、滚轮都关掉 */
+function ContextMenu({
+  x,
+  y,
+  pinned,
+  onClose,
+  onPin,
+  onDelete,
+}: {
+  x: number;
+  y: number;
+  pinned: boolean;
+  onClose: () => void;
+  onPin: () => void;
+  onDelete: () => void;
+}) {
+  const t = useT();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", onClose);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", onClose);
+    };
+  }, [onClose]);
+
+  return (
+    <div className="ctx-overlay" onClick={onClose} onContextMenu={(e) => e.preventDefault()}>
+      <div
+        className="ctx-menu"
+        style={{ left: x, top: y }}
+        onClick={(e) => e.stopPropagation()}
+        role="menu"
+      >
+        <button type="button" role="menuitem" onClick={onPin}>
+          {pinned ? t("account.unpin") : t("account.pin")}
+        </button>
+        <button type="button" role="menuitem" className="danger" onClick={onDelete}>
+          {t("account.delete")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 删除前的确认（和右键菜单分开，菜单一关就不可撤销地删太容易误触） */
+function ConfirmDelete({
+  device,
+  onCancel,
+  onConfirm,
+}: {
+  device: AccountDevice;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const t = useT();
+  const name = device.device_name?.trim() || fmtCode(device.control_code);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+  return (
+    <div className="ctx-overlay" onClick={onCancel}>
+      <div className="confirm-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <h3>{t("account.deleteTitle")}</h3>
+        <p>{name}</p>
+        <div className="confirm-actions">
+          <button type="button" className="text-btn" onClick={onCancel}>
+            {t("confirm.cancel")}
+          </button>
+          <button type="button" className="danger-btn" onClick={onConfirm}>
+            {t("account.deleteConfirm")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

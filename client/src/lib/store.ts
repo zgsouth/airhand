@@ -39,11 +39,43 @@ export interface AccountState {
   loaded: boolean;
   /** 本机登记状态：true = 已登记，字符串 = 没登记上的原因 */
   self: boolean | string | null;
+  /** 置顶的设备（device_uuid）。只存在本机的 localStorage 里，不跟账号同步 */
+  pinned: string[];
   error: { kind: AccountErrorKind; detail: string } | null;
 }
 
+const PINNED_KEY = "airhand.account.pinned";
+
+/** 置顶列表（读不出来就是空的） */
+function loadPinned(): string[] {
+  try {
+    const raw = globalThis.localStorage?.getItem(PINNED_KEY);
+    const list = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePinned(pinned: string[]) {
+  try {
+    globalThis.localStorage?.setItem(PINNED_KEY, JSON.stringify(pinned));
+  } catch {
+    // 存不了就算了，这次运行照样置顶
+  }
+}
+
 function initialAccount(): AccountState {
-  return { user: null, base: baseUrl(), busy: false, devices: [], loaded: false, self: null, error: null };
+  return {
+    user: null,
+    base: baseUrl(),
+    busy: false,
+    devices: [],
+    loaded: false,
+    self: null,
+    pinned: loadPinned(),
+    error: null,
+  };
 }
 
 /** 主页上"连接"里正在输入的内容（切到别的标签再回来时还在） */
@@ -385,6 +417,11 @@ export const store = {
   /** 登录成功 */
   signedIn: (user: string) =>
     set({ account: { ...initialAccount(), user, base: baseUrl(), loaded: false } }),
+  /** 置顶 / 取消置顶（只在本机生效） */
+  setPinned: (pinned: string[]) => {
+    savePinned(pinned);
+    set({ account: { ...state.account, pinned } });
+  },
   /** 退出登录：回到登录卡片（本机的"我的设备"不动） */
   signedOut: () => set({ account: initialAccount() }),
 

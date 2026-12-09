@@ -615,4 +615,9 @@
     <string name="account_err_auth">账号或密码不对</string>
     <string name="account_err_expired">登录已失效，请退出登录后重新登录</string>
     <string name="account_err_server">账号服务出错了：%1$s</string>
+    <string name="account_pin">置顶</string>
+    <string name="account_unpin">取消置顶</string>
+    <string name="account_pinned_tag">置顶</string>
+    <string name="account_delete_short">删除</string>
+    <string name="account_delete_title">删除设备</string>
 </resources>

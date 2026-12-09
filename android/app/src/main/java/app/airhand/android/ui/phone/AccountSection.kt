@@ -1,17 +1,20 @@
 package app.airhand.android.ui.phone
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DevicesOther
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Refresh
@@ -28,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,31 +39,44 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.airhand.android.AirhandApp
 import app.airhand.android.BuildConfig
 import app.airhand.android.R
 import app.airhand.android.core.AccountDevice
 import app.airhand.android.core.AccountException
 import app.airhand.android.core.AccountManager
 import app.airhand.android.core.Code
+import app.airhand.android.data.pinFirst
+import app.airhand.android.ui.ConfirmDialog
 import app.airhand.android.ui.SectionTitle
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * 账号：没登录时是登录卡片，登录后是同账号的设备列表（account-api，见 docs/account.zh-CN.md）。
  *
  * 这是连接页上唯一的设备列表——这个 fork 去掉了本机记录的「我的设备」，
  * 换台手机也能看到同样的列表，配对码在连接时才从服务器取。
+ *
+ * 设备行左滑露出「置顶 / 删除」；置顶只存在本机（见 PinnedStore）。
  */
 @Composable
 fun AccountSection(
     onConnect: (code: String, pairing: String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val app = AirhandApp.instance
     val state by AccountManager.state.collectAsState()
+    val pinned by app.pinned.flow.collectAsState()
     val scope = rememberCoroutineScope()
+    var pendingDelete by remember { mutableStateOf<AccountDevice?>(null) }
 
     SectionTitle(stringResource(R.string.account_devices), modifier)
     if (!state.signedIn) {
@@ -117,9 +134,10 @@ fun AccountSection(
     }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.devices.forEach { d ->
+        pinFirst(state.devices, pinned).forEach { d ->
             AccountDeviceCard(
                 d = d,
+                pinned = d.uuid in pinned,
                 busy = state.busy,
                 onConnect = {
                     scope.launch {
@@ -128,9 +146,25 @@ fun AccountSection(
                         onConnect(d.code, pairing)
                     }
                 },
-                onDelete = { scope.launch { AccountManager.delete(d) } },
+                onTogglePin = { app.pinned.toggle(d.uuid) },
+                onDelete = { pendingDelete = d },
             )
         }
+    }
+
+    pendingDelete?.let { d ->
+        val name = d.name.ifBlank { Code.format(d.code) }
+        ConfirmDialog(
+            title = stringResource(R.string.account_delete_title),
+            text = name,
+            confirm = stringResource(R.string.account_delete_confirm),
+            destructive = true,
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                scope.launch { AccountManager.delete(d) }
+            },
+        )
     }
 }
 
@@ -199,45 +233,116 @@ private fun SignInCard(modifier: Modifier) {
     }
 }
 
+/**
+ * 一行账号设备：左滑露出「置顶 / 删除」。
+ *
+ * 不用 SwipeToDismissBox：那个是滑走就消失的语义，这里要的是露出按钮停在那儿。
+ */
 @Composable
 private fun AccountDeviceCard(
     d: AccountDevice,
+    pinned: Boolean,
     busy: Boolean,
     onConnect: () -> Unit,
+    onTogglePin: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var confirming by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    // 两个按钮加起来的宽度，滑到底就露出这么多
+    val maxOffset = with(density) { 152.dp.toPx() }
+    var offset by remember(d.uuid) { mutableFloatStateOf(0f) }
     val title = d.name.trim().ifBlank { Code.format(d.code) }
-    Card(modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { onConnect() }) {
+
+    Box(Modifier.fillMaxWidth()) {
+        // 滑开后露出来的两个操作
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .matchParentSize()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                Icons.Outlined.DevicesOther,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            TextButton(
+                onClick = {
+                    offset = 0f
+                    onTogglePin()
+                },
+                modifier = Modifier.width(76.dp),
+            ) {
                 Text(
-                    Code.format(d.code),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    stringResource(if (pinned) R.string.account_unpin else R.string.account_pin),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
                 )
             }
-            if (confirming) {
-                TextButton(onClick = { confirming = false; onDelete() }) {
-                    Text(stringResource(R.string.account_delete_confirm), color = MaterialTheme.colorScheme.error)
+            TextButton(
+                onClick = {
+                    offset = 0f
+                    onDelete()
+                },
+                modifier = Modifier.width(76.dp),
+            ) {
+                Text(
+                    stringResource(R.string.account_delete_short),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offset.roundToInt(), 0) }
+                .pointerInput(d.uuid) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            // 滑过一半就停住，否则弹回去
+                            offset = if (offset < -maxOffset / 2f) -maxOffset else 0f
+                        },
+                        onHorizontalDrag = { change, drag ->
+                            change.consume()
+                            offset = (offset + drag).coerceIn(-maxOffset, 0f)
+                        },
+                    )
+                },
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !busy) {
+                        // 滑开时点一下先收回去，别直接连
+                        if (offset != 0f) offset = 0f else onConnect()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Outlined.DevicesOther,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text(
+                        Code.format(d.code),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            } else {
-                IconButton(onClick = { confirming = true }) {
-                    Icon(
-                        Icons.Outlined.DeleteOutline,
-                        contentDescription = stringResource(R.string.account_delete),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (pinned) {
+                    Text(
+                        stringResource(R.string.account_pinned_tag),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
             }

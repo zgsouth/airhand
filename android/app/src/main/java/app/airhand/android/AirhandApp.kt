@@ -21,6 +21,7 @@ import app.airhand.android.data.DeviceStore
 import app.airhand.android.data.GameStore
 import app.airhand.android.data.HostCodeStore
 import app.airhand.android.data.PairingStore
+import app.airhand.android.data.PinnedStore
 import app.airhand.android.data.Settings
 import app.airhand.android.data.SettingsStore
 import app.airhand.android.data.ShortcutStore
@@ -36,6 +37,9 @@ class AirhandApp : Application() {
         private set
     /** 账号登录态（见 AccountManager、docs/account.zh-CN.md） */
     lateinit var accounts: AccountStore
+        private set
+    /** 账号设备的置顶（只在本机，见 PinnedStore） */
+    lateinit var pinned: PinnedStore
         private set
     lateinit var hostCodes: HostCodeStore
         private set
@@ -71,6 +75,7 @@ class AirhandApp : Application() {
         settings = SettingsStore(this)
         devices = DeviceStore(this)
         accounts = AccountStore(this)
+        pinned = PinnedStore(this)
         hostCodes = HostCodeStore(this)
         pairing = PairingStore(this)
         games = GameStore(this)
