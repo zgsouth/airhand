@@ -223,40 +223,105 @@ private struct AccountDeviceRow: View {
         return false
     }
 
+    /// 左滑露出删除，点了再确认一次（不用 List：这个页面是 ScrollView 里的卡片）
+    @State private var offset: CGFloat = 0
+    @State private var confirmingDelete = false
+
+    private let actionWidth: CGFloat = 84
+    private let corner: CGFloat = 18
+
+    private var name: String { device.name.isEmpty ? Code.format(device.code) : device.name }
+
     var body: some View {
-        Button {
-            guard !waiting else { return }
+        ZStack(alignment: .trailing) {
+            // 滑开后露出来的删除按钮
+            Button {
+                confirmingDelete = true
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: actionWidth)
+                    .frame(maxHeight: .infinity)
+            }
+            .buttonStyle(.plain)
+            .background(Theme.bad)
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .opacity(offset < -4 ? 1 : 0)
+
+            row
+                .offset(x: offset)
+                .gesture(
+                    DragGesture(minimumDistance: 12)
+                        .onChanged { v in
+                            // 只认横向往左的拖动，纵向交给外层的滚动
+                            guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                            offset = min(0, max(-actionWidth, v.translation.width))
+                        }
+                        .onEnded { v in
+                            let open = v.translation.width < -actionWidth / 2
+                            withAnimation(.snappy(duration: 0.2)) {
+                                offset = open ? -actionWidth : 0
+                            }
+                        }
+                )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .confirmationDialog(
+            L.t("delete"),
+            isPresented: $confirmingDelete,
+            titleVisibility: .visible
+        ) {
+            Button(L.t("delete"), role: .destructive) {
+                offset = 0
+                Task { await app.account.delete(device) }
+            }
+            Button(L.t("cancel"), role: .cancel) {}
+        } message: {
+            Text(name)
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: 14) {
+            DeviceIcon(os: .unknown, size: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                    .font(.headline).foregroundStyle(Theme.text).lineLimit(1)
+                if waiting {
+                    Text(L.t("device_waiting")).font(.caption).foregroundStyle(Theme.warn)
+                } else {
+                    Text(Code.format(device.code))
+                        .font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if connecting {
+                ProgressView().tint(Theme.c3)
+            } else if waiting {
+                Button(L.t("cancel")) { app.closeSession() }
+                    .buttonStyle(SecondaryButtonStyle(tint: Theme.sub))
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.faint)
+            }
+        }
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(Theme.stroke))
+        .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        // 滑开时点一下先收回去，不误连
+        .onTapGesture {
+            if offset != 0 {
+                withAnimation(.snappy(duration: 0.2)) { offset = 0 }
+                return
+            }
+            guard !waiting, !connecting else { return }
             Task {
                 // 配对码按需向服务器要：拿不到就照常连，对方要求时手机会弹配对码输入
                 let pairing = await app.account.credential(device.uuid)
                 app.connect(code: device.code, pairing: pairing)
             }
-        } label: {
-            HStack(spacing: 14) {
-                DeviceIcon(os: .unknown, size: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(device.name.isEmpty ? Code.format(device.code) : device.name)
-                        .font(.headline).foregroundStyle(Theme.text).lineLimit(1)
-                    if waiting {
-                        Text(L.t("device_waiting")).font(.caption).foregroundStyle(Theme.warn)
-                    } else {
-                        Text(Code.format(device.code))
-                            .font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                if connecting {
-                    ProgressView().tint(Theme.c3)
-                } else if waiting {
-                    Button(L.t("cancel")) { app.closeSession() }.buttonStyle(SecondaryButtonStyle(tint: Theme.sub))
-                } else {
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.faint)
-                }
-            }
-            .padding(14)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.stroke))
         }
-        .buttonStyle(.plain)
     }
 }

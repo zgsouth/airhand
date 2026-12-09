@@ -88,6 +88,12 @@ enum AccountAPI {
         return (code?.isEmpty == false) ? code : nil
     }
 
+    /// 从账号里删掉一台设备（服务端 `DELETE /device?device_uuid=`）
+    static func delete(base: String, token: String, uuid: String) async throws {
+        let q = uuid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? uuid
+        _ = try await call(base, "/device?device_uuid=" + q, method: "DELETE", token: token)
+    }
+
     /// 发一个请求，返回解析好的 JSON（204 返回 nil）
     private static func call(
         _ base: String,
@@ -250,6 +256,23 @@ final class Account {
     func refresh() async {
         guard login.signedIn else { return }
         await pullDevices()
+    }
+
+    /// 从账号里删掉一台设备（只删服务器上的登记；那台电脑还活着的话，下次心跳会把记录写回来）
+    func delete(_ device: AccountDevice) async {
+        let l = login
+        guard l.signedIn else { return }
+        busy = true
+        do {
+            try await AccountAPI.delete(base: l.base, token: l.token, uuid: device.uuid)
+            await pullDevices()
+        } catch AccountError.unauthorized {
+            error = L.t("account_error_expired")
+            busy = false
+        } catch {
+            busy = false
+            self.error = message(error)
+        }
     }
 
     private func tick() async {
