@@ -19,3 +19,6 @@ web/.env
 # 部署产物（docker save 出来的镜像包），不进仓库
 *.tar.gz
 !*.tar.gz.bak
+
+# 本地打包用的构建期变量（服务器地址、指纹），不要提交
+.build-env
