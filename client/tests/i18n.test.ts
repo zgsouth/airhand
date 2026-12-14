@@ -1,20 +1,20 @@
-// 界面文案：中英文词条一致、语言识别规则与 Rust 端相同（src-tauri/src/i18n.rs）
+// 界面文案：词条参数自洽、语言识别（这个 fork 只有中文，任何标签都回落到中文）
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getLang, langFromTag, setLang, t, type MsgKey } from "../src/lib/i18n.ts";
 import zh from "../src/locales/zh.ts";
 
-test("语言标签：中文用中文，其它一律英文", () => {
+test("语言标签：一律用中文", () => {
   for (const tag of ["zh", "zh-CN", "zh-Hans-CN", "zh-TW", "zh_CN.UTF-8", "ZH-cn", " zh-SG "]) {
     assert.equal(langFromTag(tag), "zh", tag);
   }
   for (const tag of ["en", "en-US", "fr-FR", "ja", "zhx", "", undefined, null]) {
-    assert.equal(langFromTag(tag), "en", String(tag));
+    assert.equal(langFromTag(tag), "zh", String(tag));
   }
 });
 
-/** 两种语言下同一词条用到的 {参数} 必须相同 */
-test("中英文词条的参数一致", async () => {
+/** 同一词条用到的 {参数} 必须都能替换上 */
+test("词条的参数一致", async () => {
   const keys = Object.keys(zh) as MsgKey[];
   assert.ok(keys.length > 50, "没有读到词条");
 
@@ -27,7 +27,7 @@ test("中英文词条的参数一致", async () => {
       const zhRaw = t(key);
       const names = params(zhRaw);
       const args = Object.fromEntries(names.map((n) => [n, `<${n}>`]));
-      for (const lang of ["zh", "en"] as const) {
+      for (const lang of ["zh"] as const) {
         setLang(lang);
         // 函数形式的词条（处理单复数）没有原文可比，只检查输出
         const out = t(key, { ...args, n: 2 });
@@ -46,11 +46,6 @@ test("中英文词条的参数一致", async () => {
 test("参数替换与单复数", () => {
   const before = getLang();
   try {
-    setLang("en");
-    assert.equal(t("session.display", { n: 2 }), "Display 2");
-    assert.equal(t("session.typed", { n: 1 }), "Typed 1 character");
-    assert.equal(t("session.typed", { n: 5 }), "Typed 5 characters");
-    assert.equal(t("grid.summary", { n: 1 }), "1 device · Click a screen to take control");
     setLang("zh");
     assert.equal(t("session.display", { n: 2 }), "显示器 2");
     assert.equal(t("session.typed", { n: 5 }), "已键入 5 个字符");
@@ -68,8 +63,8 @@ async function rustVariants(file: string, enumName: string): Promise<string[]> {
   return [...body.matchAll(/^ {4}([A-Z]\w*)/gm)].map((m) => m[1][0].toLowerCase() + m[1].slice(1));
 }
 
-/** Rust 端每一种问题 / 提示，前端两种语言都要有词条（Rust 只传类型，文字全在前端） */
-test("Rust 的 Problem / NoticeView 在两种语言里都有词条", async () => {
+/** Rust 端每一种问题 / 提示，前端都要有词条（Rust 只传类型，文字全在前端） */
+test("Rust 的 Problem / NoticeView 都有词条", async () => {
   const problems = await rustVariants("../../crates/airhand-link/src/problem.rs", "Problem");
   const notices = await rustVariants("../../crates/airhand-link/src/controller/session.rs", "NoticeView");
   for (const k of notices.filter((k) => k.endsWith("Recovered"))) {
@@ -89,7 +84,7 @@ test("Rust 的 Problem / NoticeView 在两种语言里都有词条", async () =>
   ]);
   const before = getLang();
   try {
-    for (const lang of ["zh", "en"] as const) {
+    for (const lang of ["zh"] as const) {
       setLang(lang);
       // xxxRecovered 只用来撤下对应的 xxxFailed，本身不显示（见 messages.ts 的 RECOVERS），不需要词条
       const shown = notices.filter((k) => !k.endsWith("Recovered"));
@@ -112,13 +107,13 @@ async function rustOpenEnumNames(file: string, enumName: string): Promise<string
   return [...body.matchAll(/^\s+[A-Z]\w* = \d+ => "(\w+)",/gm)].map((m) => m[1]);
 }
 
-/** 系统操作（对方是手机时的快捷键菜单）：每一种在两种语言里都有词条（词条用 JSON 里的名字） */
-test("Rust 的 SystemAction 在两种语言里都有词条", async () => {
+/** 系统操作（对方是手机时的快捷键菜单）：每一种都有词条（词条用 JSON 里的名字） */
+test("Rust 的 SystemAction 都有词条", async () => {
   const actions = await rustOpenEnumNames("../../crates/airhand-proto/src/session.rs", "SystemAction");
   assert.ok(actions.includes("back") && actions.includes("quickSettings") && actions.length >= 10, `解析结果不对: ${actions}`);
   const before = getLang();
   try {
-    for (const lang of ["zh", "en"] as const) {
+    for (const lang of ["zh"] as const) {
       setLang(lang);
       for (const a of actions) {
         const key = `action.${a}` as MsgKey;
@@ -137,10 +132,6 @@ test("问题文字：版本不兼容按版本号提示更新哪一方，技术�
     assert.match(t("problem.incompatible", { server: 3, client: 2 }), /请更新 Airhand/);
     assert.match(t("problem.incompatible", { server: 1, client: 2 }), /请更新服务器/);
     assert.equal(t("notice.captureFailed", { detail: "AcquireNextFrame: 0x887A0026" }), "对方电脑的屏幕采集失败，正在重试：AcquireNextFrame: 0x887A0026");
-    setLang("en");
-    assert.match(t("problem.incompatible", { server: 3, client: 2 }), /please update Airhand/);
-    assert.match(t("problem.incompatible", { server: 1, client: 2 }), /please update the server/);
-    assert.equal(t("problem.kicked"), "The remote user disconnected you");
   } finally {
     setLang(before);
   }
@@ -149,7 +140,7 @@ test("问题文字：版本不兼容按版本号提示更新哪一方，技术�
 test("对方 Mac 缺少权限：按缺少的是哪一项说明", () => {
   const before = getLang();
   try {
-    for (const lang of ["zh", "en"] as const) {
+    for (const lang of ["zh"] as const) {
       setLang(lang);
       const both = t("notice.missingPermissions", { screen: true, input: true });
       const screen = t("notice.missingPermissions", { screen: true, input: false });
