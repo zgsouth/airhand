@@ -1,0 +1,57 @@
+# Airhand 自建部署（中转服务器 + 账号/更新服务）
+#
+# 用法：和本文件放在同一个目录下执行
+#   docker compose -f docker-compose.yaml up -d
+# 需要两个镜像（本仓库自己构建，不是 ghcr 上的上游镜像）：
+#   docker build -f server/Dockerfile -t airhand-server:0.4.5 .
+#   docker build -t account-api:0.3.0 ./account-api
+#
+# 目录结构（都在本文件旁边）：
+#   data/           中转服务器的自签证书 + SQLite（固定控制码）。**不能删**
+#   account-data/   账号服务的 SQLite + releases/ 里存的安装包。**备份额度要够，包越来越大**
+#
+# Linux 宿主机上先把 UDP 缓冲区调大（容器里改不了，见 docs/deploy.zh-CN.md）：
+#   sudo sysctl -w net.core.rmem_max=8388608 net.core.wmem_max=8388608
+
+services:
+  # ===== 中转服务器：QUIC，只走 UDP 4433 =====
+  airhand:
+    image: airhand-server:0.4.5
+    container_name: airhand-server
+    restart: unless-stopped
+    ports:
+      - "4433:4433/udp"
+    volumes:
+      # 自签证书 + SQLite 控制码库。换证书会让所有已编译的客户端连不上
+      - ./data:/data
+    environment:
+      RUST_LOG: info
+      # 自动生成证书时写入的域名/IP（逗号分隔）
+      AIRHAND_CERT_NAMES: ${AIRHAND_CERT_NAMES:-airhand,localhost}
+      # 每台被控端最多允许几个控制端同时连接
+      AIRHAND_MAX_SESSIONS: ${AIRHAND_MAX_SESSIONS:-4}
+
+  # ===== 账号服务 + 更新服务：HTTP，客户端和管理台都连它 =====
+  # 管理台：http://<NAS>:8080/（登录后切「设备管理 / 发布管理」）
+  account-api:
+    image: account-api:0.3.0
+    container_name: account-api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"           # 内网 HTTP；冲突就改成 "18080:8080"，客户端地址跟着改
+    volumes:
+      # SQLite（account.db）+ 安装包（releases/）。整体备份这个目录
+      - ./account-data:/data
+    environment:
+      # ---- 管理台和客户端登录用的同一个账号，改这里就生效 ----
+      AUTH_USERNAME: ${AUTH_USERNAME:-myuser}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-change-me}
+      # ---- 两个密钥，各 32 字节 base64，必须不同；换掉会失效对应数据 ----
+      # node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+      TOKEN_SECRET: ${TOKEN_SECRET:?TOKEN_SECRET is required}
+      DEVICE_SECRET: ${DEVICE_SECRET:?DEVICE_SECRET is required}
+      DB_PATH: /data/account.db
+      # 安装包目录（和 SQLite 同一个卷）
+      RELEASES_DIR: /data/releases
+      # 如果通过域名/反代访问，填完整地址，管理接口返回的下载链接会用它
+      # PUBLIC_BASE_URL: https://airhand.example.com

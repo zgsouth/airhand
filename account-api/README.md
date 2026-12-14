@@ -57,9 +57,9 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 # --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
 # 老版本 Docker 的 docker load 会认为这是多架构索引而报错
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t account-api:0.2.0 --load .
+  -t account-api:0.3.0 --load .
 
-docker image inspect account-api:0.2.0 --format '{{.Architecture}}'   # 应为 amd64
+docker image inspect account-api:0.3.0 --format '{{.Architecture}}'   # 应为 amd64
 ```
 
 国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -75,12 +75,12 @@ Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来
 
 ```bash
 # Mac 上：先按上面构建，再导出 OCI 包
-docker save account-api:0.2.0 -o /tmp/oci.tar
+docker save account-api:0.3.0 -o /tmp/oci.tar
 
 # 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
 docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
   --override-arch amd64 --override-os linux \
-  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.2.0
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.0
 ```
 
 NAS 上：
@@ -96,7 +96,7 @@ docker load -i account-api-amd64.tar.gz
 
 ## NAS 部署
 
-镜像导入后 tag 就是 `account-api:0.2.0`，与 `docker-compose.yml` 里的 `image:` 一致，直接：
+镜像导入后 tag 就是 `account-api:0.3.0`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
 
 ```bash
 cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET
@@ -105,7 +105,7 @@ docker compose logs -f account-api   # 看到 listening on :8080 即可
 docker compose exec account-api node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>r.json()).then(console.log)"
 ```
 
-**用 NAS 的「Compose 项目」界面粘贴的话，改用 `docker-compose.nas.yml`**——那一版去掉了
+**用 NAS 的「Compose 项目」界面粘贴的话，改用 `docker-compose.nas.yaml`**——那一版去掉了
 YAML 锚点（`&logging` / `*logging`）、去掉了 `${VAR:?必须填}` 插值（因此不依赖 `.env`），
 并补上 `version:` 顶层键。这三样是老一些的 `docker-compose` / NAS 校验器最容易判「无效配置」的地方。
 密钥已经预生成在里面，改 `AUTH_PASSWORD` 就能跑。
