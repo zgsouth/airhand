@@ -21,9 +21,9 @@ struct AirhandApp: App {
             // 账号同步只在用得着的时候跑：回到前台立刻拉一次，退到后台就停，省电
             if p == .active, app.account.signedIn { app.account.startSync() }
             if p == .background { app.account.stopSync() }
-            // 切到别的应用一会儿（复制个东西）再回来，会话不断：系统给的后台时间里连接保持着
-            // 终端也一样：被系统挂起断了，对方把终端留着，回来时重连接回原来的终端
-            if p == .background, app.session != nil || app.terminal != nil {
+            // 切到别的应用一会儿（复制个东西）再回来，会话不断：系统给的后台时间里连接保持着（终端也是；
+            // 被系统挂起断了的话，对方把终端留着，回来时重连接回原来的终端）
+            if p == .background, app.session != nil || !app.terminals.isEmpty {
                 BackgroundTask.begin()
             } else if p == .active {
                 BackgroundTask.end()

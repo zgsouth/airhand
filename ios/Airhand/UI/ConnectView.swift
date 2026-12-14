@@ -9,9 +9,11 @@ struct ConnectView: View {
     @State private var renaming: SavedDevice?
     @State private var newName = ""
     @State private var deleting: SavedDevice?
-    /// 开着一个终端又要在别的电脑上开：先问一下（同一时间一个，原来的里面的程序会结束）
-    @State private var replacing: String?
-    @State private var closingTerminal = false
+    @State private var closingTerminal: TerminalSession?
+    @State private var matchScreen = true
+    @State private var width = "1920"
+    @State private var height = "1080"
+    @State private var sizeError = false
 
     var body: some View {
         NavigationStack {
@@ -24,8 +26,8 @@ struct ConnectView: View {
                     if let s = app.session, s.phase == .live, !app.showingSession {
                         liveCard(s)
                     }
-                    if let t = app.terminal, Self.showsCard(t.phase), !app.showingTerminal {
-                        terminalCard(t)
+                    ForEach(app.terminals, id: \.code) { t in
+                        if Self.showsCard(t), !app.showingTerminal { terminalCard(t) }
                     }
                     codeCard
                     // 登录卡片 / 账号设备（account-api）。这个 fork 去掉了本机记录的「我的设备」
@@ -54,23 +56,20 @@ struct ConnectView: View {
         } message: { d in
             Text(L.t("device_delete_text", d.title))
         }
-        .confirmationDialog(L.t("terminal_replace_title"), isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
-                            titleVisibility: .visible, presenting: replacing) { c in
-            Button(L.t("terminal_close"), role: .destructive) { app.openTerminal(code: c) }
-        } message: { _ in
-            Text(L.t("terminal_replace_text", app.terminal?.hostName ?? ""))
-        }
-        .confirmationDialog(L.t("terminal_close_title"), isPresented: $closingTerminal, titleVisibility: .visible) {
-            Button(L.t("terminal_close"), role: .destructive) { app.closeTerminal() }
-        } message: {
-            Text(L.t("terminal_close_text", app.terminal?.hostName ?? ""))
+        .confirmationDialog(L.t("terminal_close_title"),
+                            isPresented: Binding(get: { closingTerminal != nil }, set: { if !$0 { closingTerminal = nil } }),
+                            titleVisibility: .visible, presenting: closingTerminal) { t in
+            Button(L.t(t.tabs.count == 1 ? "terminal_close" : "terminal_close_all"), role: .destructive) { app.closeTerminal(t) }
+        } message: { t in
+            Text(L.t("terminal_close_all_text", t.hostName, t.tabs.count))
         }
     }
 
     /// 终端还开着（连着或者在重连）：首页上显示它的卡片，点一下回去
-    private static func showsCard(_ p: RemoteSession.Phase) -> Bool {
-        switch p {
-        case .live, .reconnecting: return true
+    private static func showsCard(_ t: TerminalSession) -> Bool {
+        switch t.phase {
+        case .live, .reconnecting, .ended: return true
+        case .waitingHost: return t.presented
         default: return false
         }
     }
@@ -113,7 +112,8 @@ struct ConnectView: View {
                 DeviceIcon(os: s.os, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.hostName).font(.headline).foregroundStyle(.white)
-                    Text(L.t("session_live_card")).font(.caption).foregroundStyle(.white.opacity(0.8))
+                    Text(L.t(s.viewOnly ? "view_only" : s.extensionSize != nil ? "extension_mode" : "session_live_card"))
+                        .font(.caption).foregroundStyle(.white.opacity(0.8))
                 }
                 Spacer()
                 Image(systemName: "arrow.up.left.and.arrow.down.right").foregroundStyle(.white)
@@ -126,20 +126,20 @@ struct ConnectView: View {
 
     /// 终端还开着：点一下回到终端，右边的 × 关掉它（先问一下）
     private func terminalCard(_ t: TerminalSession) -> some View {
-        Button { app.showingTerminal = true } label: {
+        Button { app.showTerminal(t) } label: {
             HStack(spacing: 12) {
                 Image(systemName: "terminal").font(.title2).foregroundStyle(.white).frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.hostName).font(.headline).foregroundStyle(.white)
-                    Text(L.t("terminal_live_card")).font(.caption).foregroundStyle(.white.opacity(0.8))
+                    Text(terminalStatus(t)).font(.caption).foregroundStyle(.white.opacity(0.8))
                 }
                 Spacer()
-                Button { closingTerminal = true } label: {
+                Button { closingTerminal = t } label: {
                     Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.white.opacity(0.85))
                         .frame(width: 40, height: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(L.t("terminal_close"))
+                .accessibilityLabel(L.t(t.tabs.count == 1 ? "terminal_close" : "terminal_close_all"))
             }
             .padding(14)
             .background(Theme.gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -147,10 +147,57 @@ struct ConnectView: View {
         .buttonStyle(.plain)
     }
 
+    private func terminalStatus(_ t: TerminalSession) -> String {
+        switch t.phase {
+        case .ended: return L.t("session_ended")
+        case .waitingHost, .reconnecting: return L.t("session_reconnecting")
+        default: return L.t("terminal_live_card", t.tabs.count)
+        }
+    }
+
     // ── 控制码 ──
 
     private var connecting: Bool { app.connectingCode != nil && app.connectingCode == Code.parse(digits) }
     private var connectingTerminal: Bool { app.connectingTerminalCode != nil && app.connectingTerminalCode == Code.parse(digits) }
+
+    /// nativeBounds 始终按竖屏报告，按当前屏幕方向排列宽高；不是分屏窗口或安全区的尺寸。
+    private var screenResolution: ExtensionResolution {
+        let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.screen }.first ?? UIScreen.main
+        let px = screen.nativeBounds.size
+        let landscape = screen.bounds.width > screen.bounds.height
+        return ExtensionResolution(width: Int(landscape ? px.height : px.width), height: Int(landscape ? px.width : px.height))
+    }
+
+    private var resolutionFields: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L.t("extension_resolution")).font(.subheadline.weight(.medium))
+            Picker(L.t("extension_resolution"), selection: $matchScreen) {
+                Text(L.t("extension_local")).tag(true)
+                Text(L.t("extension_custom")).tag(false)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: matchScreen) { sizeError = false }
+            if matchScreen {
+                let size = screenResolution
+                Text(verbatim: "\(size.width) × \(size.height) px").monospacedDigit().font(.footnote)
+            } else {
+                HStack(spacing: 12) {
+                    dimension("extension_width", value: $width)
+                    dimension("extension_height", value: $height)
+                }
+            }
+            Text(L.t(sizeError ? "extension_invalid" : "extension_off"))
+                .font(.footnote).foregroundStyle(sizeError ? Theme.bad : Theme.sub)
+        }
+    }
+
+    private func dimension(_ label: String, value: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(L.t(label)).font(.caption)
+            TextField(L.t(label), text: value).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                .onChange(of: value.wrappedValue) { sizeError = false }
+        }
+    }
 
     private var codeCard: some View {
         Card(padding: 20) {
@@ -158,6 +205,22 @@ struct ConnectView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L.t("connect_title")).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
                     Text(L.t("connect_hint")).font(.subheadline).foregroundStyle(Theme.sub)
+                }
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        modeButton("control")
+                        modeButton("view_only", viewOnly: true)
+                    }
+                    HStack(spacing: 6) {
+                        modeButton("extension_mode", extend: true)
+                        modeButton("terminal", terminal: true)
+                    }
+                }
+                if app.settings.preferExtension {
+                    resolutionFields
+                } else if app.settings.preferViewOnly || app.settings.preferTerminal {
+                    Text(L.t(app.settings.preferViewOnly ? "view_only_hint" : "terminal_connect_hint"))
+                        .font(.footnote).foregroundStyle(Theme.sub).fixedSize(horizontal: false, vertical: true)
                 }
                 CodeBoxes(digits: digits, focused: focused, error: app.connectError != nil)
                     .contentShape(Rectangle())
@@ -188,41 +251,41 @@ struct ConnectView: View {
                     .buttonBorderShape(.roundedRectangle(radius: 12))
                     .tint(Theme.cardHi)
                     Spacer()
-                }
-                // 终端（不传画面）和连接（远程画面），和桌面控制台一样并排。输满控制码时用的是最近一次点的那种（实心的）
-                HStack(spacing: 10) {
-                    let ready = Code.parse(digits) != nil
-                    let preferTerminal = app.settings.preferTerminal
-                    Button {
-                        if connectingTerminal { app.closeTerminal() } else { choose(terminal: true) }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if connectingTerminal { ProgressView().tint(preferTerminal ? .white : Theme.c3) } else { Image(systemName: "terminal") }
-                            Text(L.t("terminal"))
-                        }
+                    if app.settings.preferExtension, Code.parse(digits) != nil, !connecting {
+                        Button(L.t("connect")) { submit() }
                     }
-                    .buttonStyle(ModeButtonStyle(primary: preferTerminal, enabled: ready))
-                    Button {
-                        if connecting { app.closeSession() } else { choose(terminal: false) }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if connecting { ProgressView().tint(preferTerminal ? Theme.c3 : .white) }
-                            Text(connecting ? L.t("connecting") : L.t("connect"))
-                        }
-                    }
-                    .buttonStyle(ModeButtonStyle(primary: !preferTerminal, enabled: ready))
                 }
-                Text(L.t("terminal_connect_hint")).font(.footnote).foregroundStyle(Theme.sub)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: app.connectError)
     }
 
-    /// 点了“终端” / “连接”：记住这种连法；控制码输满了就连，没输满就回到输入框（输满时按这种连法连）
-    private func choose(terminal: Bool) {
-        if app.settings.preferTerminal != terminal { app.settings.preferTerminal = terminal }
-        if Code.parse(digits) != nil { submit() } else { focused = true }
+    /// 输满控制码、粘贴控制码时按实心按钮连接。
+    private func modeButton(_ label: String, terminal: Bool = false, viewOnly: Bool = false, extend: Bool = false) -> some View {
+        let primary = app.settings.preferTerminal == terminal && app.settings.preferViewOnly == viewOnly && app.settings.preferExtension == extend
+        let busy = terminal ? connectingTerminal : connecting && app.session?.requestedViewOnly == viewOnly && (app.session?.extensionSize != nil) == extend
+        return Button {
+            if busy {
+                if terminal {
+                    if let t = app.terminals.first(where: { $0.code == app.connectingTerminalCode }) { app.closeTerminal(t) }
+                } else { app.closeSession() }
+                return
+            }
+            var settings = app.settings
+            settings.preferTerminal = terminal
+            settings.preferViewOnly = viewOnly
+            settings.preferExtension = extend
+            app.settings = settings
+            if extend && !primary { focused = false; return }
+            if Code.parse(digits) != nil { submit() } else { focused = true }
+        } label: {
+            if busy {
+                ProgressView().tint(primary ? .white : Theme.c3).accessibilityLabel(L.t("connecting"))
+            } else {
+                Text(L.t(label)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+        }
+        .buttonStyle(ModeButtonStyle(primary: primary, enabled: Code.parse(digits) != nil))
     }
 
     private func onDigits(_ v: String) {
@@ -239,15 +302,20 @@ struct ConnectView: View {
         }
         focused = false
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if app.settings.preferTerminal { openTerminal(code) } else { app.connect(code: code) }
+        if app.settings.preferTerminal { openTerminal(code) } else { openDevice(code) }
     }
 
-    /// 在这台电脑上开远程终端。开着别的电脑的终端时先问一下（[replacing]）
-    private func openTerminal(_ code: String) {
-        if let t = app.terminal, t.code != code, Self.showsCard(t.phase) {
-            replacing = code
-            return
+    private func openDevice(_ code: String) {
+        if app.settings.preferExtension {
+            let size = matchScreen ? screenResolution : ExtensionResolution(width: Int(width) ?? 0, height: Int(height) ?? 0)
+            guard size.valid else { sizeError = true; return }
+            app.connect(code: code, extensionSize: size)
+        } else {
+            app.connect(code: code)
         }
+    }
+
+    private func openTerminal(_ code: String) {
         app.openTerminal(code: code)
     }
 
@@ -265,7 +333,7 @@ struct ConnectView: View {
                 }
             } else {
                 ForEach(app.devices.list) { d in
-                    DeviceRow(app: app, device: d, openTerminal: { openTerminal($0) })
+                    DeviceRow(app: app, device: d, openDevice: openDevice, openTerminal: openTerminal)
                         .contextMenu {
                             Button { openTerminal(d.code) } label: { Label(L.t("terminal_open"), systemImage: "terminal") }
                             Button { newName = d.title; renaming = d } label: { Label(L.t("rename"), systemImage: "pencil") }
@@ -282,7 +350,7 @@ struct ConnectView: View {
 
     private func delete(_ d: SavedDevice) {
         if app.session?.code == d.code { app.closeSession() }
-        if app.terminal?.code == d.code { app.closeTerminal() }
+        if let t = app.terminals.first(where: { $0.code == d.code }) { app.closeTerminal(t) }
         app.devices.remove(d.code)
         app.show(L.t("device_deleted", d.title), action: L.t("undo")) { app.devices.restore(d) }
     }
@@ -339,7 +407,7 @@ struct ServerPill: View {
     }
 }
 
-/// 首页的“终端” / “连接”：输满控制码时用的那种是实心的（渐变），另一种是描边的
+/// 首页的连接方式：输满控制码时用的那种是实心的（渐变），其余是描边的
 private struct ModeButtonStyle: ButtonStyle {
     var primary: Bool
     var enabled: Bool
@@ -359,17 +427,18 @@ private struct ModeButtonStyle: ButtonStyle {
     }
 }
 
-/// “我的设备”里的一行：点一下连远程画面，右边的终端图标只开终端（不传画面）
+/// “我的设备”里的一行：点一下按当前的画面模式连接，右边的终端图标只开终端（不传画面）
 struct DeviceRow: View {
     let app: AppModel
     let device: SavedDevice
+    var openDevice: (String) -> Void
     var openTerminal: (String) -> Void = { _ in }
 
     private var session: RemoteSession? { app.session?.code == device.code ? app.session : nil }
-    private var terminal: TerminalSession? { app.terminal?.code == device.code ? app.terminal : nil }
+    private var terminal: TerminalSession? { app.terminals.first(where: { $0.code == device.code }) }
 
     private var terminalWaiting: Bool {
-        if case .waitingHost = terminal?.phase { return true }
+        if let terminal, !terminal.presented, case .waitingHost = terminal.phase { return true }
         return false
     }
 
@@ -383,7 +452,7 @@ struct DeviceRow: View {
     var body: some View {
         Button {
             if waiting { return }
-            app.connect(code: device.code)
+            openDevice(device.code)
         } label: {
             HStack(spacing: 14) {
                 DeviceIcon(os: device.os)
@@ -402,7 +471,7 @@ struct DeviceRow: View {
                     ProgressView().tint(Theme.c3)
                 } else if waiting {
                     Button(L.t("cancel")) {
-                        if terminalWaiting { app.closeTerminal() } else { app.closeSession() }
+                        if terminalWaiting, let terminal { app.closeTerminal(terminal) } else { app.closeSession() }
                     }
                     .buttonStyle(SecondaryButtonStyle(tint: Theme.sub))
                 } else {
@@ -469,7 +538,7 @@ struct PairingSheet: View {
         if request.terminal {
             app.openTerminal(code: request.code, pairing: code)
         } else {
-            app.connect(code: request.code, pairing: code)
+            app.connect(code: request.code, pairing: code, viewOnly: request.viewOnly, extensionSize: request.extensionSize)
         }
     }
 }

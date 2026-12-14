@@ -66,6 +66,7 @@
 //! 控制端回 [`ControllerMsg::Direct`]（它的），然后两端打洞、建直连（见 crate 说明的"直连"）。这些都在加密的控制通道上：
 //! 中转看不到局域网地址，也换不掉证书的指纹。直连断了被控端可以再发一轮（`round` 加 1），控制端按最新的一轮回答。
 //! 不想建直连的一端不发（被控端）/ 不回答（控制端）就是了。
+//! 建好直连并不表示画面、声音已经换路。被控端通过 [`HostMsg::MediaPath`] 同步媒体选路，静止画面也一样。
 //!
 //! # 关键帧
 //!
@@ -151,10 +152,17 @@
 //! 见 [`crate::files`]。消息包在 [`HostMsg::Files`] / [`ControllerMsg::Files`] 里，走哪条通道看里面的消息。
 //! 文字和文件互相取代：剪贴板里只有最近的一样。
 //!
+//! # 无线扩展屏
+//!
+//! 独立扩展屏会话在握手里指定分辨率，确认后再建屏，只有独立屏就绪才采集。支持的被控端在 Hello 后用
+//! [`HostMsg::Extension`] 报告本会话的状态。旧控制端在普通桌面会话里用 [`ControllerMsg::Extend`]
+//! 申请一块独立的桌面，开好后被控端自动切过去（照常发 [`HostMsg::Displays`]），把本机鼠标画进画面。
+//! 关闭时回到原来的视图，最后一个使用它的会话关闭或离开就撤屏。防窥优先，不能用扩展屏解除防窥。
+//!
 //! # 防窥模式
 //!
-//! 控制端可以让被控端的本机屏幕看不到画面、本机的键盘鼠标不起作用，只有控制端能看、能操作
-//! （装了虚拟显示器驱动的 Windows 被控端、允许了"辅助功能"的 macOS 被控端支持）：
+//! 控制端可以让被控端隐藏本机桌面，默认同时阻止本机键盘鼠标操作。具体方式由被控端选择
+//! （Windows 物理屏幕隔离或隐私屏保、允许了"辅助功能"的 macOS 被控端）：
 //!
 //! * 被控端在 [`HostMsg::Hello`] 之后发 [`HostMsg::Privacy`]，说明现在能不能开、开着没有（[`PrivacyState`]），
 //!   之后有变化再发。不支持的被控端不发，控制端也就不显示这个开关；
@@ -280,6 +288,89 @@ pub enum HostMsg {
     /// 远程终端（见 [`crate::terminal`]）。不认识的（对方版本新增的）是 `None`：跳过
     #[n(17)]
     Terminal(#[cbor(n(0), with = "crate::cbor::opt", has_nil)] Option<TermEvent>),
+    /// 本会话的无线扩展屏。没有这项功能的平台不发
+    #[n(18)]
+    Extension {
+        #[n(0)]
+        state: ExtensionState,
+    },
+    /// 应用会话：选择时是可选窗口列表，选中后只报告该窗口。first_seq 是该窗口的首帧序号，
+    /// 控制和视频通道独立到达，换窗口时不能把上一窗口的在途帧显示在新窗口里。
+    #[n(19)]
+    Applications {
+        #[n(0)]
+        state: ApplicationState,
+        #[n(1)]
+        windows: Vec<AppWindow>,
+        #[n(2)]
+        first_seq: u32,
+    },
+    /// 画面和声音当前用哪条路。初始走中转，直连接上和每次换路时从可靠控制通道同步。
+    #[n(20)]
+    MediaPath {
+        #[n(0)]
+        direct: bool,
+    },
+    /// 设备操作会话的唯一回复，不发 Hello 或媒体。
+    #[n(21)]
+    DeviceAction(#[n(0)] DeviceActionStatus),
+    /// 支持本机输出静音的被控端先发一次（两个值都是 false）。`on` 是本会话的请求，
+    /// `failed` 表示请求还在，但没能静音，正在重试。多个会话都请求时，最后一个释放才恢复。
+    #[n(22)]
+    HostMute {
+        #[n(0)]
+        on: bool,
+        #[n(1)]
+        failed: bool,
+    },
+}
+
+open_enum! {
+    pub enum DeviceActionStatus {
+        /// 被控端已提交请求，不保证系统最终完成关机等操作。
+        Accepted = 0 => "accepted",
+        Unavailable = 1 => "unavailable",
+        Failed = 2 => "failed",
+    }
+}
+
+/// id 仅限本次会话和本次列举，不是系统窗口句柄。
+#[derive(Encode, Decode, Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct AppWindow {
+    #[n(0)]
+    pub id: u32,
+    #[n(1)]
+    pub title: String,
+    #[n(2)]
+    pub width: u32,
+    #[n(3)]
+    pub height: u32,
+}
+
+open_enum! {
+    pub enum ApplicationState {
+        Choose = 0 => "choose",
+        Closed = 1 => "closed",
+        Locked = 2 => "locked",
+        Active = 3 => "active",
+        Inactive = 4 => "inactive",
+        Minimized = 5 => "minimized",
+        Failed = 6 => "failed",
+    }
+}
+
+open_enum! {
+    /// 无线扩展屏：不认识的状态按不可用处理
+    pub enum ExtensionState {
+        Unavailable = 0 => "unavailable",
+        Off = 1 => "off",
+        Starting = 2 => "starting",
+        On = 3 => "on",
+        /// 防窥模式占用了虚拟显示器
+        Privacy = 4 => "privacy",
+        /// 没得到可单独采集的第二块屏，已放弃，可以重试
+        Failed = 5 => "failed",
+    }
 }
 
 open_enum! {
@@ -324,19 +415,21 @@ pub mod gamepad_buttons {
 open_enum! {
     /// 被控端的防窥模式（见模块说明的"防窥模式"）。不认识的值（对方版本新增的）控制端当作不支持
     pub enum PrivacyState {
-        /// 这台被控端还不能开：Windows 没有装虚拟显示器驱动，或者 Airhand 不是为所有用户安装的；
+        /// 这台被控端还不能开：Windows 所选方式需要的驱动、系统版本或权限不满足；
         /// macOS 没有允许 Airhand 使用"辅助功能"（挡住本机的键盘鼠标要用到）
         Unavailable = 0 => "unavailable",
         /// 被控端的设置不允许
         NotAllowed = 1 => "notAllowed",
         /// 能开，现在关着
         Off = 2 => "off",
-        /// 正在打开（Windows 换成虚拟显示器要几秒钟）
+        /// 正在打开或等待恢复（Windows 隐私屏保无法覆盖安全桌面）
         Starting = 3 => "starting",
-        /// 开着：本机的显示器不显示画面，本机的键盘鼠标不起作用
+        /// 开着：本机桌面已隔离或遮盖，本机的键盘鼠标不起作用
         On = 4 => "on",
         /// 刚才没能打开（已经恢复原样），detail 给出原因
         Failed = 5 => "failed",
+        /// 桌面已遮盖，但本机键鼠也能操作（Windows 隐私屏保优先使用 USB HID）。
+        ScreenOnly = 6 => "screenOnly",
     }
 }
 
@@ -379,6 +472,10 @@ pub struct DirectOffer {
     /// 本端直连用的 TLS 证书（临时生成的、自签名的）的 SHA-256：对面只认它
     #[cbor(n(2), with = "minicbor::bytes")]
     pub cert: [u8; 32],
+    /// 控制端回答时为本轮随机生成。被控端把它附在打洞包里，控制端据此识别端口改变的候选。
+    /// 只用于发现地址，不能代替直连的 TLS 双向认证。
+    #[cbor(n(3), with = "minicbor::bytes")]
+    pub punch: Option<[u8; 16]>,
 }
 
 /// [`DirectOffer`] 里最多这么多个地址（多出来的不用）
@@ -392,14 +489,19 @@ impl HostMsg {
             HostMsg::CursorImage { .. } | HostMsg::Clipboard { .. } => SessionLane::Bulk,
             HostMsg::Files(None) => SessionLane::Control,
             HostMsg::Hello(_)
+            | HostMsg::DeviceAction(_)
+            | HostMsg::Applications { .. }
             | HostMsg::Displays { .. }
             | HostMsg::Notice(_)
             | HostMsg::Encoder(_)
             | HostMsg::Cursor { .. }
             | HostMsg::Bye(_)
             | HostMsg::Direct(_)
+            | HostMsg::MediaPath { .. }
             | HostMsg::Mic { .. }
             | HostMsg::Privacy { .. }
+            | HostMsg::HostMute { .. }
+            | HostMsg::Extension { .. }
             | HostMsg::Gamepad { .. }
             | HostMsg::Rumble { .. }
             | HostMsg::Terminal(_) => SessionLane::Control,
@@ -422,7 +524,7 @@ pub enum Notice {
     /// 被控端没有可以采集的显示器
     #[n(0)]
     NoDisplays,
-    /// 被控端是 Wayland 桌面：只能采集和操作 X11（XWayland）程序
+    /// Wayland 被控端无法通过桌面门户共享屏幕，检查门户和 PipeWire 后需要重新连接
     #[n(1)]
     Wayland,
     /// 屏幕采集失败（被控端会自动重试）。`detail` 是给排查问题用的技术信息：英文，
@@ -448,7 +550,8 @@ pub enum Notice {
     AudioRecovered,
     /// 被控端缺少只能由那台设备的用户授予的权限：`screen` 缺了就没有画面和声音，`input` 缺了就不能操作。
     /// macOS 是"系统设置 → 隐私与安全性"里的"屏幕与系统录音"和"辅助功能"；Android 是 Airhand 的
-    /// "远程操作"（无障碍服务），屏幕录制在开始共享时已经同意过，不会缺。
+    /// "远程操作"（无障碍服务），屏幕录制在开始共享时已经同意过，不会缺。Linux Wayland 是
+    /// 桌面门户正在等待屏幕共享授权，或只授予了部分键鼠权限。
     ///
     /// 会话开始时缺少权限就发一次，之后权限有变化再发；两项都为 false 表示已经全部授予，
     /// 控制端据此撤下之前的提示。
@@ -483,7 +586,7 @@ pub enum Notice {
 open_enum! {
     /// 被控端结束会话的原因
     pub enum ByeReason {
-        /// 被控端的用户断开了所有控制端
+        /// 被控端的用户主动断开（例如停止屏幕共享或断开所有控制端）
         Kicked = 0 => "kicked",
         /// 被控端的用户更换了控制码（所有控制端随之断开）
         CodeChanged = 1 => "codeChanged",
@@ -746,7 +849,7 @@ pub enum ControllerMsg {
         #[n(0)]
         text: String,
     },
-    /// 开启/关闭被控端声音（开始时开不开在握手里，见 [`crate::handshake::ControllerIntro`]）
+    /// 开启/关闭声音传输（开始时开不开在握手里，见 [`crate::handshake::ControllerIntro`]）
     #[n(8)]
     Audio {
         #[n(0)]
@@ -780,6 +883,24 @@ pub enum ControllerMsg {
     /// 远程终端（见 [`crate::terminal`]）。不认识的（对方版本新增的）是 `None`：跳过
     #[n(14)]
     Terminal(#[cbor(n(0), with = "crate::cbor::opt", has_nil)] Option<TermRequest>),
+    /// 打开 / 关闭本会话的无线扩展屏（见模块说明）
+    #[n(15)]
+    Extend {
+        #[n(0)]
+        on: bool,
+    },
+    /// 只适用于应用会话。None 停止采集并重新列举；再次选择当前窗口将其还原、激活。
+    #[n(16)]
+    Application {
+        #[n(0)]
+        id: Option<u32>,
+    },
+    /// 仅静音被控端的默认输出，不改变声音传输。只在收到 [`HostMsg::HostMute`] 后发送，断开时自动释放。
+    #[n(17)]
+    HostMute {
+        #[n(0)]
+        on: bool,
+    },
 }
 
 impl ControllerMsg {
@@ -793,10 +914,13 @@ impl ControllerMsg {
             | Self::RequestKeyframe { .. }
             | Self::SelectDisplay { .. }
             | Self::View { .. }
+            | Self::Application { .. }
             | Self::Audio { .. }
+            | Self::HostMute { .. }
             | Self::Direct(_)
             | Self::Mic { .. }
             | Self::Privacy { .. }
+            | Self::Extend { .. }
             | Self::Terminal(_) => SessionLane::Control,
         }
     }
@@ -1540,8 +1664,13 @@ mod tests {
             json!(["noDevice", "ready"])
         );
         assert_eq!(
-            serde_json::to_value([PrivacyState::NotAllowed, PrivacyState::On]).unwrap(),
-            json!(["notAllowed", "on"])
+            serde_json::to_value([
+                PrivacyState::NotAllowed,
+                PrivacyState::On,
+                PrivacyState::ScreenOnly
+            ])
+            .unwrap(),
+            json!(["notAllowed", "on", "screenOnly"])
         );
         assert_eq!(
             serde_json::to_value(StreamView {

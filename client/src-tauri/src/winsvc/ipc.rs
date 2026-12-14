@@ -107,6 +107,13 @@ pub enum ToAgent {
     SetRemoteTerminal {
         on: bool,
     },
+    /// 虚拟显示器渲染显卡。被控端核对名称并保存后，通过 HostStatus 通知托盘。
+    SetVirtualDisplayGpu {
+        gpu: String,
+    },
+    SetPrivacySettings {
+        change: crate::host::virtual_display::settings::Change,
+    },
     /// 控制台里改的中转服务器设置：写进 config.toml，被控端马上用新的设置重新连接，
     /// 然后在 [`AgentStatus::server`] 里告诉托盘（托盘的控制台随之换过去）。被控端自己再检查一遍
     SetServer {
@@ -312,6 +319,20 @@ async fn handle(msg: ToAgent, agent: &Agent, hub: &StatusHub) {
                 tokio::task::spawn_blocking(move || crate::host::terminal::save_allowed(&hub, on))
                     .await;
         }
+        ToAgent::SetVirtualDisplayGpu { gpu } => {
+            let hub = hub.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::host::virtual_display::gpu::set(&hub, gpu)
+            })
+            .await;
+        }
+        ToAgent::SetPrivacySettings { change } => {
+            let hub = hub.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::host::virtual_display::settings::set(&hub, change)
+            })
+            .await;
+        }
         ToAgent::SetServer {
             server,
             fingerprint,
@@ -395,7 +416,7 @@ async fn run(
     // 断开期间选的界面语言、外观：连上之后先发，不然就没记进配置文件
     let mut lang = None;
     let mut theme = None;
-        loop {
+    loop {
         match open(&name) {
             Ok(pipe) => {
                 let first = [lang.take(), theme.take()];
@@ -415,7 +436,7 @@ async fn run(
             }
             Err(_) => {}
         }
-        // 断开期间的命令作废，选的界面语言、外观、更新的设置除外（只留最后一次）
+        // 断开期间的命令作废，选的界面语言、外观除外（只留最后一次）
         while let Ok(msg) = rx.try_recv() {
             match msg {
                 ToAgent::SetLanguage { .. } => lang = Some(msg),
@@ -585,13 +606,78 @@ mod tests {
         hub.send_modify(|s| s.host.code = Some(123_456));
         assert_eq!(next().await.host.code, Some(123_456));
 
-        // 托盘菜单里关掉"结束远程后锁屏"：被控端记下，托盘里跟着变
-        send_line(&mut w, &ToAgent::SetLockOnEnd { on: false })
+        // 设置里打开"结束远程后锁屏"：被控端记下，托盘里跟着变
+        send_line(&mut w, &ToAgent::SetLockOnEnd { on: true })
             .await
             .unwrap();
-        assert_eq!(next().await.host.lock_on_end, Some(false));
-        assert!(!crate::host::ending::lock_on_end());
-        crate::host::ending::set_lock_on_end(true);
+        assert_eq!(next().await.host.lock_on_end, Some(true));
+        assert!(crate::host::ending::lock_on_end());
+        crate::host::ending::set_lock_on_end(false);
+
+        // 托盘和服务只交换策略、方式、有没有图片和保存结果，状态中没有图片内容。
+        use crate::config::PrivacyPolicy;
+        use crate::host::virtual_display::settings::Change;
+        let privacy = status::PrivacySettings {
+            policy: Some(PrivacyPolicy::Manual),
+            saver: Some(true),
+            saver_usb: Some(false),
+            ..Default::default()
+        };
+        hub.send_modify(|s| s.host.privacy_settings = Some(privacy));
+        assert_eq!(next().await.host.privacy_settings, Some(privacy));
+        send_line(
+            &mut w,
+            &ToAgent::SetPrivacySettings {
+                change: Change::Image(Some("invalid".into())),
+            },
+        )
+        .await
+        .unwrap();
+        let saved = next().await.host.privacy_settings.unwrap();
+        assert!(saved.failed && !saved.image);
+        assert_eq!(saved.revision, 1);
+        for on in [true, false] {
+            send_line(
+                &mut w,
+                &ToAgent::SetPrivacySettings {
+                    change: Change::SaverUsb(on),
+                },
+            )
+            .await
+            .unwrap();
+            let saved = next().await.host.privacy_settings.unwrap();
+            assert!(!saved.failed);
+            assert_eq!(saved.saver_usb, Some(on));
+            assert_eq!(saved.saver, privacy.saver);
+            assert_eq!(saved.policy, privacy.policy);
+        }
+        for policy in [PrivacyPolicy::Automatic, PrivacyPolicy::Manual] {
+            send_line(
+                &mut w,
+                &ToAgent::SetPrivacySettings {
+                    change: Change::Policy(policy),
+                },
+            )
+            .await
+            .unwrap();
+            let saved = next().await.host.privacy_settings.unwrap();
+            assert!(!saved.failed);
+            assert_eq!(saved.policy, Some(policy));
+            assert_eq!(saved.saver, privacy.saver);
+        }
+
+        // 模拟装好了虚拟显示器。管道里发来的任意字符串不能写进配置；切回自动也要通知托盘。
+        hub.send_modify(|s| s.host.virtual_display_gpu = Some(String::new()));
+        assert_eq!(next().await.host.virtual_display_gpu.as_deref(), Some(""));
+        for gpu in ["not a GPU\n[host]", "default", ""] {
+            send_line(&mut w, &ToAgent::SetVirtualDisplayGpu { gpu: gpu.into() })
+                .await
+                .unwrap();
+            if gpu == "default" || gpu.is_empty() {
+                assert_eq!(next().await.host.virtual_display_gpu.as_deref(), Some(gpu));
+                assert_eq!(crate::host::virtual_display::gpu::preference(), gpu);
+            }
+        }
 
         send_line(&mut w, &ToAgent::NewCode).await.unwrap();
         let cmd = tokio::time::timeout(Duration::from_secs(5), cmd_rx.recv())

@@ -109,6 +109,13 @@ fn commands() -> Vec<(Value, Command)> {
             json!({ "cmd": "display", "sid": 3, "index": 1 }),
             Command::Display { sid: 3, index: 1 },
         ),
+        (
+            json!({ "cmd": "application", "sid": 3, "window": 7 }),
+            Command::Application {
+                sid: 3,
+                window: Some(7),
+            },
+        ),
         // 多屏同时显示：第 i 项是第 i 路画面（Android 只看一个显示器，不用它）
         (
             json!({ "cmd": "view", "sid": 3, "streams": [{ "display": 1, "maxShort": 720 }, { "display": 0, "maxShort": 0 }] }),
@@ -131,6 +138,10 @@ fn commands() -> Vec<(Value, Command)> {
             },
         ),
         (
+            json!({ "cmd": "hostMute", "sid": 3, "on": true }),
+            Command::HostMute { sid: 3, on: true },
+        ),
+        (
             json!({ "cmd": "mic", "sid": 3, "enabled": true }),
             Command::Mic {
                 sid: 3,
@@ -141,6 +152,10 @@ fn commands() -> Vec<(Value, Command)> {
         (
             json!({ "cmd": "privacy", "sid": 3, "on": true }),
             Command::Privacy { sid: 3, on: true },
+        ),
+        (
+            json!({ "cmd": "extend", "sid": 3, "on": true }),
+            Command::Extend { sid: 3, on: true },
         ),
         (
             json!({ "cmd": "clipboard", "sid": 3, "text": "hi" }),
@@ -241,6 +256,9 @@ fn connect_options() -> (Value, ConnectOptions) {
             view: Vec::new(),
             privacy: true,
             terminal: false,
+            application: false,
+            view_only: false,
+            extension: None,
         },
     )
 }
@@ -450,6 +468,18 @@ fn json_shapes_roundtrip() {
         serde_json::from_value::<ConnectOptions>(json).unwrap(),
         opts
     );
+    assert!(
+        serde_json::from_value::<ConnectOptions>(json!({"viewOnly":true}))
+            .unwrap()
+            .view_only
+    );
+    let ext = serde_json::from_value::<ConnectOptions>(
+        json!({"extension": {"width": 1080, "height": 2400}}),
+    )
+    .unwrap();
+    let size = ext.extension.unwrap();
+    assert_eq!((size.width, size.height), (1080, 2400));
+    assert!(!ext.view_only && !ext.terminal && !ext.application);
     // 都可以不带（第一次连、默认画质、不要声音）
     assert_eq!(
         serde_json::from_value::<ConnectOptions>(json!({})).unwrap(),

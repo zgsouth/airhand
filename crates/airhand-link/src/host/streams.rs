@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use airhand_proto::datagram;
 use airhand_proto::framing;
-use airhand_proto::handshake::{Confirm, PublicKey};
+use airhand_proto::handshake::{Confirm, PublicKey, SessionMode};
 use airhand_proto::session::{
     ControllerDatagram, ControllerMsg, DirectOffer, HostDatagram, InputEvent, MAX_CLIPBOARD_TEXT,
     QualitySettings, StreamView,
@@ -267,6 +267,7 @@ pub(crate) fn request(m: ControllerMsg) -> Option<Request> {
             Request::Keyframe(Some((stream, after)))
         }
         ControllerMsg::SelectDisplay { index } => Request::View(vec![StreamView::display(index)]),
+        ControllerMsg::Application { id } => Request::Application(id),
         ControllerMsg::View { mut streams } => {
             // 太长的不要（平台再按自己有几个显示器、能发几路去掉不要的，见 resolve_view）
             streams.truncate(MAX_STREAMS as usize);
@@ -278,8 +279,10 @@ pub(crate) fn request(m: ControllerMsg) -> Option<Request> {
         }
         ControllerMsg::Clipboard { text } => Request::Clipboard(text),
         ControllerMsg::Audio { enabled } => Request::Audio(enabled),
+        ControllerMsg::HostMute { on } => Request::HostMute(on),
         ControllerMsg::Mic { enabled } => Request::Mic(enabled),
         ControllerMsg::Privacy { on } => Request::Privacy(on),
+        ControllerMsg::Extend { on } => Request::Extend(on),
         ControllerMsg::Terminal(Some(t)) => Request::Terminal(t),
         // 直连的回答交给直连任务，剪贴板里的文件交给 Files（都在读任务里）；对方版本新增的终端消息跳过
         ControllerMsg::Direct(_) | ControllerMsg::Files(_) | ControllerMsg::Terminal(None) => {
@@ -337,8 +340,7 @@ pub struct Admitted {
     pub view: Vec<StreamView>,
     /// 开始时要不要防窥模式（见 `airhand_proto::session` 的"防窥模式"）
     pub privacy: bool,
-    /// 终端会话（见 `airhand_proto::terminal`）：不要画面和声音，只开终端。被控端不提供终端时握手里就拒绝了
-    pub terminal: bool,
+    pub mode: SessionMode,
 }
 
 impl HostStreams {
@@ -381,7 +383,7 @@ impl HostStreams {
                 .take(MAX_STREAMS as usize)
                 .collect(),
             privacy: r.intro.privacy,
-            terminal: r.intro.terminal,
+            mode: r.intro.mode,
         };
         info!(
             session_id,
@@ -433,15 +435,21 @@ impl HostStreams {
         let (answers_tx, answers) = mpsc::channel(4);
         let (echoes_tx, echoes) = mpsc::channel(ECHO_QUEUE);
         let started = Arc::new(Notify::new());
-        let (files, files_task) = Files::start(
-            session_id,
-            paths.clone(),
-            secured.files,
-            inc.file_limit,
-            HostPeer(Mutex::new(Some(out.clone()))),
-            inbox.files,
-        );
-        let direct = inc.direct.as_ref().map(|link| {
+        // 文件消息在读任务里直接处理，不经过平台请求的过滤。仅观看和设备操作不接入文件通道。
+        let action_only = matches!(admitted.mode, SessionMode::DeviceAction(_));
+        let (files, files_task) = (!action_only && admitted.mode != SessionMode::ViewOnly)
+            .then(|| {
+                Files::start(
+                    session_id,
+                    paths.clone(),
+                    secured.files,
+                    inc.file_limit,
+                    HostPeer(Mutex::new(Some(out.clone()))),
+                    inbox.files,
+                )
+            })
+            .unzip();
+        let direct = inc.direct.as_ref().filter(|_| !action_only).map(|link| {
             OwnedTask(tokio::spawn(direct::host::run(direct::host::Session {
                 link: link.clone(),
                 session_id,
@@ -460,7 +468,7 @@ impl HostStreams {
             session_id,
             control,
             bulk,
-            files: Some(files.clone()),
+            files: files.clone(),
             datagrams: (inbox.datagrams, secured.datagrams.opener),
             mic: (inbox.audio, secured.audio.opener),
             express,
@@ -479,8 +487,8 @@ impl HostStreams {
                 writer: Writer(writer),
                 reader,
                 direct,
-                files: Some(files),
-                _files_task: Some(files_task),
+                files,
+                _files_task: files_task,
                 started,
                 _registration: registration,
             },
@@ -802,6 +810,14 @@ mod tests {
         assert_eq!(
             request(ControllerMsg::Privacy { on: false }),
             Some(Request::Privacy(false))
+        );
+        assert_eq!(
+            request(ControllerMsg::HostMute { on: true }),
+            Some(Request::HostMute(true))
+        );
+        assert_eq!(
+            request(ControllerMsg::Extend { on: true }),
+            Some(Request::Extend(true))
         );
         let wild = QualitySettings {
             fps: 0,

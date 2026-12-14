@@ -406,7 +406,7 @@ fn on_console_destroyed(app: &AppHandle) {
 /// 主窗口里对本机（被控端）和 Airhand 本身的操作（`app_action` 命令）。托盘菜单里的几项也走这里。
 /// 和界面之间的 JSON 是 `{ "cmd": "setLockOnEnd", "on": true }` 这样（见 `client/src/lib/api.ts` 的 `HostAction`）；
 /// 只有某个系统才有的操作在别的系统上什么也不做
-#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 enum Action {
     /// 断开所有正在控制本机的控制端
@@ -422,6 +422,14 @@ enum Action {
     },
     SetRemoteTerminal {
         on: bool,
+    },
+    #[cfg(windows)]
+    SetVirtualDisplayGpu {
+        gpu: String,
+    },
+    #[cfg(any(windows, target_os = "macos"))]
+    SetPrivacySettings {
+        change: host::virtual_display::settings::Change,
     },
     /// macOS：不自动睡眠
     SetPreventSleep {
@@ -460,7 +468,7 @@ enum PermissionPane {
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 fn do_action(app: &AppHandle, action: Action) {
-    info!(?action, "action from the main window");
+    info!(?action, "app action");
     let state = app.state::<AppState>();
     match action {
         Action::KickAll | Action::NewCode => {
@@ -492,6 +500,33 @@ fn do_action(app: &AppHandle, action: Action) {
                 h.set_remote_terminal(&state.hub, on);
             }
         }
+        #[cfg(windows)]
+        Action::SetVirtualDisplayGpu { gpu } => match &state.services.lock().unwrap().host {
+            Some(Hosting::Service(link)) => {
+                link.send(winsvc::ipc::ToAgent::SetVirtualDisplayGpu { gpu });
+            }
+            Some(Hosting::InProcess(_)) => {
+                let hub = state.hub.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    host::virtual_display::gpu::set(&hub, gpu)
+                });
+            }
+            None => {}
+        },
+        #[cfg(any(windows, target_os = "macos"))]
+        Action::SetPrivacySettings { change } => match &state.services.lock().unwrap().host {
+            #[cfg(windows)]
+            Some(Hosting::Service(link)) => {
+                link.send(winsvc::ipc::ToAgent::SetPrivacySettings { change });
+            }
+            Some(Hosting::InProcess(_)) => {
+                let hub = state.hub.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    host::virtual_display::settings::set(&hub, change)
+                });
+            }
+            None => {}
+        },
         Action::SetPreventSleep { on } => {
             if let Some(h) = &state.services.lock().unwrap().host {
                 h.set_prevent_sleep(&state.hub, on);
@@ -524,11 +559,11 @@ fn do_action(app: &AppHandle, action: Action) {
             });
         }
         Action::Uninstall => {
-            // 对话框是模态的：等这次命令处理完，再在主线程上弹出来
+            // 对话框是模态的：等菜单事件或窗口命令处理完，再在主线程上弹出来
             #[cfg(target_os = "macos")]
-            if login_item::bundle().is_some() {
+            if status::can_uninstall() {
                 let handle = app.clone();
-                let _ = app.run_on_main_thread(move || uninstall_app(&handle));
+                dispatch2::DispatchQueue::main().exec_async(move || uninstall_app(&handle));
             }
         }
         Action::Quit => quit(app),
@@ -607,14 +642,27 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
         }
         "kick_all" => do_action(app, Action::KickAll),
         #[cfg(target_os = "macos")]
+        "repair_awdl" => do_action(app, Action::RepairAwdl),
+        #[cfg(target_os = "macos")]
         "receive_files" => {
             let handle = app.clone();
             let _ = app.run_on_main_thread(move || clipfiles::macos::choose(&handle));
         }
         #[cfg(target_os = "macos")]
         "cancel_receive" => clipfiles::macos::cancel(),
+        #[cfg(target_os = "macos")]
+        "uninstall" => do_action(app, Action::Uninstall),
         "quit" => quit(app),
-        _ => {}
+        _ => {
+            let state = app.state::<AppState>();
+            // 执行前放开状态的读锁：安装隔空投送组件时会立即更新状态。
+            let action = tray::toggle_action(&state.hub.borrow(), id);
+            if let Some(action) = action {
+                do_action(app, action);
+                // 系统会自动翻转勾选。先按实际状态刷新，取消安装或保存失败也不会留下错误的勾。
+                state.hub.send_modify(|_| {});
+            }
+        }
     }
 }
 
@@ -754,6 +802,18 @@ fn set_language(app: AppHandle, lang: Lang) {
 #[tauri::command]
 fn set_theme(app: AppHandle, theme: theme::Theme) {
     apply_theme(&app, theme);
+}
+
+/// 只在打开设置 → 本机时列举显卡，不在主线程或每次刷新被控端状态时做。
+#[tauri::command]
+async fn virtual_display_gpus() -> Result<Vec<String>, Problem> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(host::virtual_display::gpu::names)
+        .await
+        .map_err(Problem::failed)?
+        .map_err(|e| Problem::failed(format!("{e:#}")));
+    #[cfg(not(windows))]
+    Ok(Vec::new())
 }
 
 /// 主窗口里"本机"显示的（之后的变化是 `host-changed` 事件）
@@ -1037,6 +1097,7 @@ pub fn run() {
             set_language,
             set_theme,
             host_state,
+            virtual_display_gpus,
             app_action,
             clipboard_text,
             set_fullscreen,

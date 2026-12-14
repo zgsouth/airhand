@@ -45,7 +45,7 @@
 //! # 直连
 //!
 //! 会话开始之后被控端发来候选地址，控制端从连服务器的那个 endpoint 连过去（见 [`crate::direct`]）。
-//! 连上了对界面没有什么不同，只是更快；画面从直连来的时候 [`SessionEvent::Stats`] 的 `direct` 是 true。
+//! 直连接上不等于媒体走直连；只有被控端把画面、声音换过去时 [`SessionEvent::Stats`] 的 `direct` 才是 true。
 //!
 //! # 麦克风
 //!
@@ -93,10 +93,13 @@ use crate::tasks::OwnedTask;
 use crate::wire::{read_msg, write_msg};
 use airhand_proto::files::FileMsg;
 use airhand_proto::framing;
-use airhand_proto::handshake::SEAL_OVERHEAD;
+use airhand_proto::handshake::{
+    ControllerIntro, DeviceAction, PublicKey, SEAL_OVERHEAD, SessionMode,
+};
 use airhand_proto::media;
 use airhand_proto::session::{
-    ControllerMsg, InputEvent, MAX_CLIPBOARD_TEXT, QualitySettings, StreamView,
+    ControllerMsg, DeviceActionStatus, HostMsg, InputEvent, MAX_CLIPBOARD_TEXT, QualitySettings,
+    StreamView,
 };
 use airhand_proto::signal::{ClientMsg, ResumeToken, ServerMsg, SessionGrant, connect_outcome};
 use airhand_proto::terminal::{MAX_INPUT, Resume, TermRequest, TermSize};
@@ -215,6 +218,11 @@ pub enum Command {
         #[serde(default)]
         stream: u8,
     },
+    /// 应用会话：选择一个窗口，或停止采集并刷新列表。
+    Application {
+        sid: u32,
+        window: Option<u32>,
+    },
     /// 只看被控端的第 `index` 个显示器（这一路画面的大小只看画质设置）
     Display {
         sid: u32,
@@ -226,10 +234,15 @@ pub enum Command {
         sid: u32,
         streams: Vec<StreamView>,
     },
-    /// 开启 / 关闭被控端的声音
+    /// 开启 / 关闭声音传输
     Audio {
         sid: u32,
         enabled: bool,
+    },
+    /// 只静音被控端的默认输出，和本机要不要播放声音无关
+    HostMute {
+        sid: u32,
+        on: bool,
     },
     /// 打开 / 关闭本机的麦克风（见模块说明的"麦克风"）：打开之后界面把声音包交给 [`ControllerService::mic`]。
     /// 被控端不支持时什么也不做
@@ -239,6 +252,11 @@ pub enum Command {
     },
     /// 打开 / 关闭被控端的防窥模式（见模块说明的"防窥模式"）。被控端不支持时什么也不做
     Privacy {
+        sid: u32,
+        on: bool,
+    },
+    /// 兼容旧控制台的桌面内开关。独立扩展屏用 [`ConnectOptions::extension`]。
+    Extend {
         sid: u32,
         on: bool,
     },
@@ -323,10 +341,13 @@ impl Command {
             | Command::Settings { sid, .. }
             | Command::Keyframe { sid, .. }
             | Command::Display { sid, .. }
+            | Command::Application { sid, .. }
             | Command::View { sid, .. }
             | Command::Audio { sid, .. }
+            | Command::HostMute { sid, .. }
             | Command::Mic { sid, .. }
             | Command::Privacy { sid, .. }
+            | Command::Extend { sid, .. }
             | Command::Clipboard { sid, .. }
             | Command::ClipboardSync { sid, .. }
             | Command::ClipboardCleared { sid }
@@ -373,6 +394,14 @@ pub struct ConnectOptions {
     /// 终端会话（见模块说明的"远程终端"）：不要画面和声音，只开终端
     #[serde(default)]
     pub terminal: bool,
+    #[serde(default)]
+    pub application: bool,
+    /// 仅观看桌面：握手时确定，不能在会话中开启控制。
+    #[serde(default)]
+    pub view_only: bool,
+    /// 独立扩展屏会话；首次连接和重连都在握手中传入像素尺寸。
+    #[serde(default)]
+    pub extension: Option<airhand_proto::handshake::ExtensionResolution>,
 }
 
 #[derive(Clone)]
@@ -380,6 +409,7 @@ struct Live {
     conn: Connection,
     /// 连服务器的 endpoint：直连也从它发起（同一个 socket，见 [`crate::direct`]）
     endpoint: Endpoint,
+    punch: direct::Punch,
     /// 被控端的通道、数据报按会话交给会话
     router: Arc<Router>,
     tx: mpsc::Sender<ClientMsg>,
@@ -499,18 +529,82 @@ impl ControllerService {
             opts.settings,
             opts.audio,
             opts.view,
-            opts.privacy,
+            opts.privacy && !opts.view_only && opts.extension.is_none(),
         );
-        intro.terminal = opts.terminal;
+        intro.mode = match (
+            opts.terminal,
+            opts.application,
+            opts.view_only,
+            opts.extension,
+        ) {
+            (false, false, false, None) => SessionMode::Desktop,
+            (true, false, false, None) => SessionMode::Terminal,
+            (false, true, false, None) => SessionMode::Application,
+            (false, false, true, None) => SessionMode::ViewOnly,
+            (false, false, false, Some(size)) => {
+                if !size.valid() {
+                    return Err(Problem::failed("invalid extension resolution"));
+                }
+                SessionMode::Extension(size)
+            }
+            _ => return Err(Problem::failed("conflicting session modes")),
+        };
+        let (live, grant, link) = self
+            .open_link(code, host_key, pairing.as_deref(), opts.resume, &intro)
+            .await?;
+        self.start_session(code, live, grant, link, ui, frontend)
+    }
+
+    /// 只连已配对的设备一次。不建可重连的会话，不接入剪贴板；断线时不能推断成功，也不能重发。
+    pub async fn device_action(
+        &self,
+        code: &str,
+        host_key: &str,
+        resume: Option<ResumeToken>,
+        action: DeviceAction,
+    ) -> Result<DeviceActionStatus, Problem> {
+        let code = airhand_proto::parse_code(code).ok_or(Problem::InvalidCode)?;
+        let key = secure::unhex32(host_key).ok_or(Problem::PairingRequired)?;
+        let mut intro = secure::controller_intro(
+            &self.inner.cfg.name,
+            &self.inner.cfg.os,
+            QualitySettings::default(),
+            false,
+            Vec::new(),
+            false,
+        );
+        intro.mode = SessionMode::DeviceAction(action);
+        tokio::time::timeout(Duration::from_secs(20), async {
+            let (_, _, mut link) = self
+                .open_link(code, Some(key), None, resume, &intro)
+                .await?;
+            match link.receiver.recv().await {
+                Ok(FromHost::Control(HostMsg::DeviceAction(status))) => Ok(status),
+                Ok(FromHost::Control(HostMsg::Bye(reason))) => Err(reason.into()),
+                _ => Err(Problem::HostEnded),
+            }
+        })
+        .await
+        .unwrap_or(Err(Problem::HostUnresponsive))
+    }
+
+    /// 普通会话和一次性设备操作使用相同的中转授权、公钥校验和端到端握手。
+    async fn open_link(
+        &self,
+        code: u32,
+        host_key: Option<PublicKey>,
+        pairing: Option<&str>,
+        resume: Option<ResumeToken>,
+        intro: &ControllerIntro,
+    ) -> Result<(Live, SessionGrant, Established), Problem> {
         let (initiator, init) = secure::initiate(InitiatorParams {
             code,
             me: &self.inner.identity,
             host_key,
-            pairing: pairing.as_deref(),
-            intro: &intro,
+            pairing,
+            intro,
         })
         .map_err(Problem::failed)?;
-        let resume = opts.resume;
         let live = self
             .inner
             .live
@@ -557,6 +651,18 @@ impl ControllerService {
         let link = establish(&live.router, &live.conn, grant.session_id, initiator)
             .await
             .map_err(|e| Problem::from_error(e, Problem::failed))?;
+        Ok((live, grant, link))
+    }
+
+    fn start_session(
+        &self,
+        code: u32,
+        live: Live,
+        grant: SessionGrant,
+        link: Established,
+        ui: Arc<dyn SessionUi>,
+        frontend: Frontend,
+    ) -> Result<SessionInfo, Problem> {
         let (peer, safety) = (link.peer, link.safety.clone());
         let arrivals = Arc::new(Mutex::new(session::arrivals()));
 
@@ -585,6 +691,7 @@ impl ControllerService {
         let answer = tx.clone();
         let direct = direct::controller::run(direct::controller::Session {
             endpoint: live.endpoint.clone(),
+            punch: live.punch.clone(),
             session_id: grant.session_id,
             observed: grant.observed,
             paths: link.paths.clone(),
@@ -685,12 +792,17 @@ impl ControllerService {
                 return s.tx.send(ControllerMsg::RequestKeyframe { after, stream });
             }
             Command::Display { sid, index } => (sid, ControllerMsg::SelectDisplay { index }),
+            Command::Application { sid, window } => {
+                (sid, ControllerMsg::Application { id: window })
+            }
             Command::View { sid, mut streams } => {
                 streams.truncate(airhand_proto::MAX_STREAMS as usize);
                 (sid, ControllerMsg::View { streams })
             }
             Command::Audio { sid, enabled } => (sid, ControllerMsg::Audio { enabled }),
+            Command::HostMute { sid, on } => (sid, ControllerMsg::HostMute { on }),
             Command::Privacy { sid, on } => (sid, ControllerMsg::Privacy { on }),
+            Command::Extend { sid, on } => (sid, ControllerMsg::Extend { on }),
             Command::Mic { sid, enabled } => {
                 let sessions = self.inner.sessions.lock().unwrap();
                 let s = sessions.get(&sid).ok_or(Problem::NoSession)?;
@@ -966,6 +1078,7 @@ async fn connect_once(inner: &Arc<Inner>, report: &Report) -> Result<()> {
     *inner.live.lock().unwrap() = Some(Live {
         conn: sig.conn.clone(),
         endpoint: sig.endpoint.clone(),
+        punch: sig.punch.clone(),
         router,
         tx,
         pending: pending.clone(),
