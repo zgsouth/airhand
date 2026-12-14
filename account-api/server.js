@@ -267,8 +267,15 @@ app.get('/healthz', (req, res) => res.json({ ok: true, version: VERSION }));
 // /release/* 不鉴权：还没登录的客户端也要能查更新；/admin/* 全部要登录。
 require('./releases')(app, { db, authMiddleware });
 
-// 上传界面：一个静态页，登录后在同一页上传 / 发布 / 撤回 / 删除
-app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'admin.html')));
+// 管理台：一个静态页，登录后顶部切「设备管理 / 发布管理」，两套接口共用同一个 token
+app.get('/admin', (req, res) => {
+  // 页面会随版本变，别让浏览器缓存旧脚本
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'admin.html'));
+});
+
+// 根路径直接进管理台，少记一个地址
+app.get('/', (req, res) => res.redirect('/admin'));
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`account-api ${VERSION} listening on :${PORT}, db=${DB_PATH}`);

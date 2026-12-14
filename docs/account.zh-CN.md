@@ -140,11 +140,18 @@ account-api ── releases 表（platform / channel / version / build / sha256 
 /data/releases/12-Airhand_0.4.6_windows-x64-setup.exe
 ```
 
-发布（连 NAS 的局域网里打开 `http://<NAS>:<端口>/admin`）：
+管理台（连 NAS 的局域网里打开 `http://<NAS>:<端口>/` 或 `/admin`）：
 
-1. 登录（就是 account-api 的 `AUTH_USERNAME` / `AUTH_PASSWORD`）
-2. 选平台、通道，填版本号（`0.4.6` 或 `0.4.6-rc.1`），写更新说明，选安装包，上传
-3. 列表里点「发布」；发错了点「撤回」
+- **一个登录入口**，用户名 / 密码就是 account-api 的 `AUTH_USERNAME` / `AUTH_PASSWORD`（在 docker-compose 里配）；
+- 登录后顶部两个标签页：
+  - **设备管理**：同账号登记过的设备（名字、控制码、最后登记时间），可以复制控制码、删除记录（那台电脑还活着的话，
+    下一次 45 秒心跳会把它重新登记回来）；
+  - **发布管理**：上传安装包 → 填版本和说明 → 发布 / 撤回 / 删除。
+
+发布一个版本：
+
+1. 进「发布管理」，选平台、通道，填版本号（`0.4.6` 或 `0.4.6-rc.1`），写更新说明，选安装包，上传
+2. 列表里点「发布」；发错了点「撤回」
 
 几个约定：
 
