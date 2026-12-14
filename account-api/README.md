@@ -57,13 +57,31 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 
 ## 构建（M1/M2 Mac 上打 x86 镜像）
 
+一条龙脚本（构建 → 转 legacy 布局 → 压缩 → 清理临时文件和旧版本）：
+
+```bash
+cd account-api
+./build-image.sh                 # 用 package.json 里的版本
+./build-image.sh --bump 0.3.2    # 先把版本号改成 0.3.2（package.json / lock / server.js 三处）再构建
+./build-image.sh --arch arm64    # 给 ARM NAS 打
+```
+
+产物是 `account-api-amd64-<版本>.tar.gz`（约 73MB），sha256 打在最后一行。脚本退出时清理：
+
+- `mktemp` 里的中间 tar（docker save 的 213MB + 转换后的 213MB）；
+- 同目录其它版本的 `.tar.gz`；
+- 除当前版本外的镜像 tag（`--keep-old 1` 留一个旧版回滚用；被容器占用的会跳过并提示）；
+- 悬空镜像。buildkit 缓存默认保留（下次 npm install 不用重跑），`--prune-builder` 可清。
+
+手动等价命令：
+
 ```bash
 # --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
 # 老版本 Docker 的 docker load 会认为这是多架构索引而报错
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t account-api:0.3.0 --load .
+  -t account-api:0.3.1 --load .
 
-docker image inspect account-api:0.3.0 --format '{{.Architecture}}'   # 应为 amd64
+docker image inspect account-api:0.3.1 --format '{{.Architecture}}'   # 应为 amd64
 ```
 
 国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -73,18 +91,20 @@ docker image inspect account-api:0.3.0 --format '{{.Architecture}}'   # 应为 a
 
 ## 导出 / 导入
 
+`./build-image.sh` 已经做完这一节的全部事情（含压缩和清理），下面是手动步骤：
+
 Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来的 tar 是 **OCI 布局**
 （`blobs/sha256/...`），只有 Docker 25+ 能直接 `docker load`。绿联 NAS 常见是 24.x，所以这里
 转换成 **legacy 布局**（`manifest.json` + `<sha>.json` + `<sha>.tar`），通吃老版本：
 
 ```bash
 # Mac 上：先按上面构建，再导出 OCI 包
-docker save account-api:0.3.0 -o /tmp/oci.tar
+docker save account-api:0.3.1 -o /tmp/oci.tar
 
 # 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
 docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
   --override-arch amd64 --override-os linux \
-  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.0
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.1
 ```
 
 NAS 上：
@@ -100,7 +120,7 @@ docker load -i account-api-amd64.tar.gz
 
 ## NAS 部署
 
-镜像导入后 tag 就是 `account-api:0.3.0`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
+镜像导入后 tag 就是 `account-api:0.3.1`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
 
 ```bash
 cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET
