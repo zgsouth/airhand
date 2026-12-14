@@ -23,9 +23,9 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
 | POST | `/auth/login` | 否 | `{username,password}` → `{token}` |
-| POST | `/device/register` | Bearer | `{device_uuid,device_name,control_code,pairing_code}`，按 uuid upsert，并按控制码删掉同码的其它 uuid（返回 `deduped` 条数） |
+| POST | `/device/register` | Bearer | `{device_uuid,device_name,control_code,pairing_code,os}`，按 uuid upsert，并按控制码删掉同码的其它 uuid（返回 `deduped` 条数）。`os` 是被控端平台（`windows` / `macos` / `linux`），只作提示，不校验 |
 | POST | `/device/heartbeat` | Bearer | `{device_uuid}`，更新 last_seen |
-| GET | `/device/list` | Bearer | 设备列表（uuid / 名字 / 控制码 / last_seen），不含配对码、不含在线状态 |
+| GET | `/device/list` | Bearer | 设备列表（uuid / 名字 / 控制码 / last_seen / remark / os），不含配对码、不含在线状态 |
 | GET | `/device/credential?device_uuid=` | Bearer | 按需返回明文 `pairing_code` |
 | PUT | `/device/remark` | Bearer | `{device_uuid, remark}`：给设备起备注名（最多 40 字，空字符串 = 清空） |
 | DELETE | `/device?device_uuid=` | Bearer | 删除设备（可选，清理脏数据用） |

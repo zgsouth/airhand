@@ -709,6 +709,8 @@ export default {
   "account.pin": "置顶",
   "account.unpin": "取消置顶",
   "account.pinnedTag": "置顶",
+  "account.modes": "连接方式",
+  "account.modeUnsupported": "这台设备不支持这种方式",
   "account.deleteConfirm": "确认？",
   "account.selfPending": "正在把本机登记到账号…",
   "account.selfNotHosting": "本机还没登记（切到被控端模式后会自动登记）",

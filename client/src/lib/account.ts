@@ -141,6 +141,12 @@ export interface AccountDevice {
   last_seen: number;
   /** 管理台里给这台设备起的备注名，空字符串表示没起。有备注时列表主标题用它，设备名降到副标题 */
   remark?: string;
+  /**
+   * 被控端平台：`windows` / `macos` / `linux`（以后可能还有 `android` / `ios`）。
+   * 决定这台设备能开哪些连接方式（远程应用只有 Windows 有，扩展屏幕要 Windows 或 macOS）。
+   * 空 / 缺省 = 老版本登记时没报平台，界面不做限制，连了不合适再报错
+   */
+  os?: string;
 }
 
 /** 登录：成功就把 token 和用户名记下来（之后 api 带 Bearer），并让 Rust 那边也存一份 */
@@ -236,6 +242,8 @@ export async function registerSelf(d: {
   name: string;
   controlCode: string;
   pairingCode: string;
+  /** 本机平台（windows / macos / linux），设备列表拿它决定能开哪些连接方式 */
+  os: string;
 }): Promise<void> {
   await call<{ ok: boolean }>("/device/register", {
     method: "POST",
@@ -244,6 +252,7 @@ export async function registerSelf(d: {
       device_name: d.name,
       control_code: d.controlCode,
       pairing_code: d.pairingCode,
+      os: d.os,
     },
   });
 }

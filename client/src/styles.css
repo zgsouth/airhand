@@ -3371,6 +3371,33 @@ label.row-title {
   background: var(--hover);
 }
 
+/* 设备菜单里的连接方式：图标 + 文字一行。设备平台不支持的灰掉（理由在 title 里） */
+.mode-menu {
+  min-width: 176px;
+}
+
+.mode-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ctx-menu button:disabled {
+  color: var(--text-2);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ctx-menu button:disabled:hover {
+  background: transparent;
+}
+
+.ctx-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+
 .ctx-menu button.danger {
   color: var(--bad);
 }

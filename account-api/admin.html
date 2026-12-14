@@ -98,6 +98,17 @@
     border: 1px dashed #d7deea;
     color: var(--faint);
   }
+  /* 平台标签：被控端登记时上报，决定客户端列表里哪些连接方式可用 */
+  .os-chip {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #f2f5fa;
+    color: var(--faint);
+    font-size: 11px;
+  }
   .remark-edit {
     width: 160px;
     padding: 2px 8px;
@@ -433,6 +444,15 @@ function renderDevices() {
     nameWrap.textContent = d.device_name || '（未命名）';
     nameWrap.title = d.device_name || '';
     name.append(nameWrap, remarkChip(d));
+    // 平台：windows / macos / linux，老版本没上报就不显示
+    const osLabel = { windows: 'Windows', macos: 'macOS', linux: 'Linux' }[d.os] || '';
+    if (osLabel) {
+      const osTag = document.createElement('span');
+      osTag.className = 'os-chip';
+      osTag.textContent = osLabel;
+      osTag.title = '被控端平台：决定客户端能开哪些连接方式（远程应用只有 Windows、扩展屏幕要 Windows 或 macOS）';
+      name.append(osTag);
+    }
 
     const code = document.createElement('td');
     const codeEl = document.createElement('span');

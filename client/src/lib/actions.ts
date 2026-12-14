@@ -5,8 +5,8 @@ import { bestCodec } from "./codec";
 import { extensionResolution, screenResolution } from "./connection-form";
 import * as devices from "./devices";
 import { pageFullscreen } from "./keyboard-lock";
-import { OS } from "./platform";
-import { DEFAULT_PRESET, presetSettings } from "./presets";
+import { HOST_OS, OS } from "./platform";
+import { presetSettings } from "./presets";
 import { RemoteSession, type DesktopMode } from "./session";
 import { emptyDraft, isDesktop, store, type Session } from "./store";
 import type { TerminalSession } from "./terminal";
@@ -394,6 +394,7 @@ export async function registerThisDevice(): Promise<void> {
       name: id.name || "Airhand",
       controlCode: code,
       pairingCode: id.pairing,
+      os: HOST_OS,
     });
     registeredPaused = id.hosting ? null : code;
     store.setAccount({ self: id.hosting ? true : "notHosting" });
@@ -415,15 +416,26 @@ export async function refreshAccountDevices(): Promise<void> {
   }
 }
 
+/** 账号设备的连接方式：桌面会话的四种模式，外加终端（终端不走画面，见 openTerminal） */
+export type AccountConnectMode = DesktopMode | "terminal";
+
 /**
  * 连账号设备：配对码按需从服务器取（平时不落在本机），取不到就让 Airhand 自己问用户要
  * （对方换过配对码、或者服务器上的那份过期了）。
+ *
+ * `mode` 决定开哪种会话：默认远程桌面（点设备行就是它），右键 / 长按菜单里可以选
+ * 仅观看、扩展屏幕、远程应用、远程终端。
  */
-export async function connectAccountDevice(d: account.AccountDevice): Promise<void> {
+export async function connectAccountDevice(
+  d: account.AccountDevice,
+  mode: AccountConnectMode = "desktop",
+): Promise<void> {
   const st = store.get();
   if (st.draft?.busy) return;
   const saved = st.devices.find((x) => x.code === d.control_code);
-  const settings = saved?.quality ?? presetSettings(DEFAULT_PRESET, bestCodec(st.decoders));
+  // 画质：这台设备上次用的 > 新建连接页里选的预设 > 默认。别写死 DEFAULT_PRESET，
+  // 不然用户在这儿调好的画质、在表单里选的预设都白设
+  const settings = saved?.quality ?? presetSettings(st.draft.preset, bestCodec(st.decoders));
   let pairing: string | null = null;
   try {
     pairing = await account.credential(d.device_uuid);
@@ -431,7 +443,11 @@ export async function connectAccountDevice(d: account.AccountDevice): Promise<vo
     // 拿不到配对码（404 / 网络抖动）：照常连，对方要求配对时界面会让用户输
     pairing = null;
   }
-  await openSession(d.control_code, settings, { pairing });
+  if (mode === "terminal") {
+    await openTerminal(d.control_code, { pairing });
+    return;
+  }
+  await openSession(d.control_code, settings, { pairing, mode });
 }
 
 // ───────────────────────── 账号设备的置顶（只在本机） ─────────────────────────

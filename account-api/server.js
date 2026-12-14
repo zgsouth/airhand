@@ -46,6 +46,15 @@ try {
   /* already exists */
 }
 
+// 平台（windows / macos / linux / android / ios）：被控端登记时上报，设备列表拿它决定这台设备
+// 能开哪些会话（远程应用只有 Windows 有，扩展屏幕要 Windows 或 macOS）。空字符串 = 老版本没报，
+// 客户端遇到空值不限制。老库没有这一列，加一次
+try {
+  db.exec("ALTER TABLE devices ADD COLUMN os TEXT NOT NULL DEFAULT ''");
+} catch {
+  /* already exists */
+}
+
 // ---------- 去重 ----------
 // device_uuid 是客户端自己生成的（桌面端放在 localStorage，iOS 放在 account.json）：重装、
 // 清了应用数据，同一台机器就会带着新的 uuid 再登记一次，列表里于是出现好几条同一个控制码，
@@ -193,29 +202,32 @@ app.post('/auth/login', (req, res) => {
 
 // 设备注册/更新：收到明文 pairing_code，加密后落库
 app.post('/device/register', authMiddleware, (req, res) => {
-  const { device_uuid, device_name, control_code, pairing_code } = req.body || {};
+  const { device_uuid, device_name, control_code, pairing_code, os } = req.body || {};
   if (!device_uuid || !control_code || !pairing_code) {
     return res.status(400).json({ error: 'device_uuid / control_code / pairing_code required' });
   }
+  // 平台只是个提示（决定列表里哪些连接方式可用），不校验具体取值，只收干净的短字符串
+  const platform = String(os || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
   const encrypted = encryptPairingCode(pairing_code);
   const now = Date.now();
   // 先删掉这台设备留下的旧记录（换了 uuid 的那几条），再写自己这一条
   const upsert = db.transaction(() => {
     const removed = dropDuplicatesOf({ uuid: device_uuid, name: device_name || '', code: control_code, pairing: pairing_code });
     db.prepare(`
-      INSERT INTO devices (device_uuid, device_name, control_code, pairing_code, last_seen)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO devices (device_uuid, device_name, control_code, pairing_code, last_seen, os)
+      VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(device_uuid) DO UPDATE SET
         device_name  = excluded.device_name,
         control_code = excluded.control_code,
         pairing_code = excluded.pairing_code,
-        last_seen    = excluded.last_seen
-    `).run(device_uuid, device_name || '', control_code, encrypted, now);
+        last_seen    = excluded.last_seen,
+        os           = excluded.os
+    `).run(device_uuid, device_name || '', control_code, encrypted, now, platform);
     return removed;
   });
   const removed = upsert();
   // 日志只记 uuid 和控制码，绝不打印配对码
-  console.log('[device] register', device_uuid, control_code, removed ? `(dedupe -${removed})` : '');
+  console.log('[device] register', device_uuid, control_code, platform || '(no os)', removed ? `(dedupe -${removed})` : '');
   res.json({ ok: true, deduped: removed });
 });
 
@@ -234,7 +246,7 @@ app.post('/device/heartbeat', authMiddleware, (req, res) => {
 // 可被控端还在跑、照样连得上）。连不上就等对方上线，这件事中转服务器自己会处理。
 app.get('/device/list', authMiddleware, (req, res) => {
   const rows = db.prepare(`
-    SELECT device_uuid, device_name, control_code, last_seen, remark FROM devices ORDER BY device_name
+    SELECT device_uuid, device_name, control_code, last_seen, remark, os FROM devices ORDER BY device_name
   `).all();
   res.json(rows.map((r) => ({
     device_uuid: r.device_uuid,
@@ -242,6 +254,7 @@ app.get('/device/list', authMiddleware, (req, res) => {
     control_code: r.control_code,
     last_seen: r.last_seen,
     remark: r.remark || '',
+    os: r.os || '',
   })));
 });
 

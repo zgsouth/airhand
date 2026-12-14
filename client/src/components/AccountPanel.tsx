@@ -2,7 +2,7 @@
 //
 // 这是主页上唯一的设备列表——这个 fork 去掉了官方的「我的设备」（本机记录），
 // 换台电脑也能看到同样的列表，配对码在连接时才从服务器取。
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BUILTIN_BASE, baseUrl, type AccountDevice } from "../lib/account";
 import {
   connectAccountDevice,
@@ -15,7 +15,44 @@ import {
 import { fmtCode } from "../lib/devices";
 import { useT } from "../lib/i18n";
 import { useStore, type AccountState } from "../lib/store";
-import { IconLogOut, IconMonitor, IconRefresh } from "./Icons";
+import {
+  IconAppWindow,
+  IconExtension,
+  IconEye,
+  IconLogOut,
+  IconMonitor,
+  IconRefresh,
+  IconTerminal,
+} from "./Icons";
+
+/**
+ * 账号设备能开的连接方式，和新建连接页的五个模式一一对应（终端单独一条路，见 openTerminal）。
+ * 单击设备 = 远程桌面（老手感不变）；右键或按住不放 = 选别的方式。
+ */
+const MODES = [
+  ["desktop", IconMonitor, "connect.desktop"],
+  ["viewOnly", IconEye, "connect.viewOnly"],
+  ["extension", IconExtension, "connect.extension"],
+  ["application", IconAppWindow, "connect.application"],
+  ["terminal", IconTerminal, "connect.terminal"],
+] as const;
+
+type ConnectMode = (typeof MODES)[number][0];
+
+/** 长按多久算“要选方式”。太短会和单击撞车，太长像卡住 */
+const HOLD_MS = 450;
+
+/**
+ * 这台设备能不能开这个方式。`os` 为空是没上报平台的老版本，不限制——
+ * 连了不合适会有具体的错误提示，比在列表里凭空藏掉要好排查。
+ */
+function canUse(os: string | undefined, mode: ConnectMode): boolean {
+  if (!os) return true;
+  if (mode === "application") return os === "windows";
+  if (mode === "extension") return os === "windows" || os === "macos";
+  if (mode === "terminal") return os === "windows" || os === "macos" || os === "linux";
+  return true;
+}
 
 export function AccountPanel() {
   const t = useT();
@@ -114,7 +151,7 @@ function SignInCard() {
 
 function DeviceList({ acc }: { acc: AccountState }) {
   const t = useT();
-  // 右键菜单（位置 + 是哪台）：只有「置顶 / 取消置顶」，删除只在 web 管理端做
+  // 菜单（位置 + 是哪台）：连接方式 + 置顶 / 取消置顶，删除只在 web 管理端做
   const [menu, setMenu] = useState<{ x: number; y: number; d: AccountDevice } | null>(null);
 
   if (acc.busy && !acc.loaded) return <p className="devices-empty">{t("account.loading")}</p>;
@@ -149,9 +186,10 @@ function DeviceList({ acc }: { acc: AccountState }) {
       )}
 
       {menu && (
-        <ContextMenu
+        <DeviceMenu
           x={menu.x}
           y={menu.y}
+          d={menu.d}
           pinned={acc.pinned.includes(menu.d.device_uuid)}
           onClose={() => setMenu(null)}
           onPin={() => {
@@ -181,18 +219,76 @@ function DeviceRow({
   // 有备注：主标题是备注名，设备名降到副标题；没备注：主标题是设备名，副标题是控制码
   const title = remark || name || fmtCode(d.control_code);
   const sub = remark ? (name || fmtCode(d.control_code)) : fmtCode(d.control_code);
+
+  // 长按 = 选方式。按住期间指针一动（想滚动、拖选）就取消，免得滑一下手指就弹菜单
+  const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
+  // 菜单刚弹出来的时间：长按松手时浏览器还可能补一个 click，用它把那次“连远程桌面”挡掉
+  const openedAt = useRef(0);
+
+  const cancelHold = () => {
+    if (hold.current !== null) {
+      window.clearTimeout(hold.current.timer);
+      hold.current = null;
+    }
+  };
+
+  const openMenu = (x: number, y: number) => {
+    openedAt.current = Date.now();
+    // 菜单宽 200、六个选项高约 250：贴着指针往左 / 往上收，别超出窗口
+    onMenu(
+      Math.max(8, Math.min(x, window.innerWidth - 208)),
+      Math.max(8, Math.min(y, window.innerHeight - 260)),
+    );
+  };
+
+  useEffect(() => cancelHold, []);
+
   return (
     <div
       role="button"
       tabIndex={0}
       className={`device-item ${disabled ? "disabled" : ""} ${pinned ? "pinned" : ""}`}
       title={[title, sub].filter(Boolean).join(" · ")}
-      onClick={() => !disabled && void connectAccountDevice(d)}
-      onKeyDown={(e) => e.key === "Enter" && !disabled && void connectAccountDevice(d)}
+      onClick={() => {
+        // 长按 / 右键刚弹过菜单：紧接着那一下 click 不算“远程桌面”
+        if (Date.now() - openedAt.current < 700) return;
+        if (!disabled) void connectAccountDevice(d);
+      }}
+      onKeyDown={(e) => {
+        // Shift+Enter / 菜单键：不用鼠标也能选方式
+        if ((e.key === "Enter" && e.shiftKey) || e.key === "ContextMenu") {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          openMenu(r.left + 24, r.bottom);
+          return;
+        }
+        if (e.key === "Enter" && !disabled) void connectAccountDevice(d);
+      }}
+      onPointerDown={(e) => {
+        if (disabled || e.button !== 0) return;
+        cancelHold();
+        const { clientX, clientY } = e;
+        hold.current = {
+          timer: window.setTimeout(() => {
+            hold.current = null;
+            openMenu(clientX, clientY);
+          }, HOLD_MS),
+          x: clientX,
+          y: clientY,
+        };
+      }}
+      onPointerMove={(e) => {
+        const h = hold.current;
+        if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 8) cancelHold();
+      }}
+      onPointerUp={cancelHold}
+      onPointerLeave={cancelHold}
+      onPointerCancel={cancelHold}
       onContextMenu={(e) => {
         e.preventDefault();
         if (disabled) return;
-        onMenu(e.clientX, e.clientY);
+        cancelHold();
+        openMenu(e.clientX, e.clientY);
       }}
     >
       <span className="avatar">{title.slice(0, 1).toUpperCase()}</span>
@@ -208,16 +304,21 @@ function DeviceRow({
   );
 }
 
-/** 右键菜单：置顶 / 取消置顶（删除设备只在 web 管理端做）。点别处、按 Esc 都关掉 */
-function ContextMenu({
+/**
+ * 设备菜单：先选连接方式（远程桌面 / 仅观看 / 扩展屏幕 / 远程应用 / 远程终端），
+ * 分隔线下面是置顶。点别处、按 Esc 都关掉。
+ */
+function DeviceMenu({
   x,
   y,
+  d,
   pinned,
   onClose,
   onPin,
 }: {
   x: number;
   y: number;
+  d: AccountDevice;
   pinned: boolean;
   onClose: () => void;
   onPin: () => void;
@@ -234,13 +335,41 @@ function ContextMenu({
   }, [onClose]);
 
   return (
-    <div className="ctx-overlay" onClick={onClose} onContextMenu={(e) => e.preventDefault()}>
+    <div
+      className="ctx-overlay"
+      onClick={onClose}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+    >
       <div
-        className="ctx-menu"
+        className="ctx-menu mode-menu"
         style={{ left: x, top: y }}
         onClick={(e) => e.stopPropagation()}
         role="menu"
+        aria-label={t("account.modes")}
       >
+        {MODES.map(([mode, Icon, label]) => {
+          const ok = canUse(d.os, mode);
+          return (
+            <button
+              key={mode}
+              type="button"
+              role="menuitem"
+              disabled={!ok}
+              title={ok ? undefined : t("account.modeUnsupported")}
+              onClick={() => {
+                onClose();
+                void connectAccountDevice(d, mode);
+              }}
+            >
+              <Icon size={15} />
+              <span>{t(label)}</span>
+            </button>
+          );
+        })}
+        <div className="ctx-sep" role="separator" />
         <button type="button" role="menuitem" onClick={onPin}>
           {pinned ? t("account.unpin") : t("account.pin")}
         </button>
