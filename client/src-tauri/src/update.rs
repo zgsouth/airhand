@@ -173,18 +173,19 @@ async fn download(app: &AppHandle, base: &str, release: &Release) -> Result<Path
     Ok(file)
 }
 
-/// 把安装包交给系统：Windows 拉起安装程序，macOS 挂载 dmg
+/// 把安装包交给系统：Windows 拉起安装程序，macOS 起更新脚本并安排自己退出
 #[tauri::command]
-pub fn update_install(path: String) -> Result<(), String> {
-    install(Path::new(&path)).map_err(|e| format!("{e:#}"))
+pub fn update_install(app: AppHandle, path: String) -> Result<(), String> {
+    install(&app, Path::new(&path)).map_err(|e| format!("{e:#}"))
 }
 
-fn install(path: &Path) -> Result<()> {
+fn install(app: &AppHandle, path: &Path) -> Result<()> {
     if !path.exists() {
         bail!("安装包不见了：{}", path.display());
     }
     #[cfg(target_os = "windows")]
     {
+        let _ = app;
         std::process::Command::new(path)
             .spawn()
             .with_context(|| format!("启动安装程序失败：{}", path.display()))?;
@@ -192,11 +193,20 @@ fn install(path: &Path) -> Result<()> {
     }
     #[cfg(target_os = "macos")]
     {
-        install_macos(path)
+        install_macos(path)?;
+        // 退出由这里负责，不指望前端再发一次：脚本已经在跑，先给 IPC 半秒把 Ok 送回前端，
+        // 再走正常退出流程（RunEvent::Exit 里停被控端、锁屏、恢复虚拟显示器）。
+        // 前端即使没调 quit、或者界面卡住，更新也一定会继续。
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            app.exit(0);
+        });
+        Ok(())
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = path;
+        let _ = (app, path);
         bail!("这个平台暂不支持自动安装，请手动安装")
     }
 }
@@ -206,6 +216,8 @@ fn install(path: &Path) -> Result<()> {
  * 系统也不会替你杀掉进程，所以顺序必须是「先退出，再替换，再重新打开」。
  *
  * 做法：写一个独立脚本，等本进程退出后挂载 dmg、把 .app 拷回原位、卸载、去掉隔离属性、重新打开。
+ * 退出由 [`install`] 那边负责（不依赖前端）；脚本这边再兜一层：等 5 秒 → SIGTERM → SIGKILL，
+ * 避免退出流程卡住时脚本一直傻等、最后对着还在运行的 .app 做替换。
  * 拷贝失败（没有写权限）就退化成打开 dmg，让用户手动拖——不静默失败。
  */
 #[cfg(target_os = "macos")]
@@ -225,63 +237,108 @@ fn install_macos(dmg: &Path) -> Result<()> {
     let log = std::env::temp_dir().join("airhand-update.log");
     let script_path = std::env::temp_dir().join("airhand-update.sh");
 
-    let script = r#"#!/bin/sh
+    let script = r##"#!/bin/sh
+# Airhand 自动更新：等主程序退出 → 挂载 dmg → 拷贝 → 原子替换 → 重新打开
 exec >>"@LOG@" 2>&1
-echo "===== $(date) 开始更新 ====="
-# 等主程序退出（最多 60 秒）
-i=0
-while kill -0 @PID@ 2>/dev/null; do
-  i=$((i+1))
-  if [ "$i" -gt 120 ]; then echo "等主程序退出超时"; break; fi
-  sleep 0.5
-done
+echo "===== $(date '+%F %T') 开始更新 ====="
+echo "pid=@PID@"
+echo "dmg=@DMG@"
+echo "target=@TARGET@"
 
-MNT=$(hdiutil attach -nobrowse -readonly "@DMG@" | sed -n 's|.*\(/Volumes/.*\)|\1|p' | tail -1)
-if [ -z "$MNT" ]; then
-  echo "挂载失败，改为手动安装"
+# 等进程消失：$1=pid，$2=最多等几秒。消失了返回 0，超时返回 1
+wait_gone() {
+  _i=0
+  _max=$(( $2 * 2 ))
+  while kill -0 "$1" 2>/dev/null; do
+    _i=$((_i + 1))
+    if [ "$_i" -gt "$_max" ]; then return 1; fi
+    sleep 0.5
+  done
+  return 0
+}
+
+echo "-- 等主程序自己退出（最多 5 秒）"
+if ! wait_gone @PID@ 5; then
+  echo "   5 秒还没退，发 SIGTERM"
+  kill -TERM @PID@ 2>/dev/null
+  if ! wait_gone @PID@ 3; then
+    echo "   SIGTERM 没反应，SIGKILL"
+    kill -KILL @PID@ 2>/dev/null
+    sleep 1
+  fi
+fi
+if kill -0 @PID@ 2>/dev/null; then
+  echo "-- 结束不了主程序（PID @PID@ 还在），放弃自动安装，打开 dmg 让用户手动拖"
   open "@DMG@"
   exit 1
 fi
-SRC=$(find "$MNT" -maxdepth 1 -name "*.app" -print -quit)
-if [ -z "$SRC" ]; then
-  echo "dmg 里没有 .app"
-  open "$MNT"
+echo "-- 主程序已退出"
+
+MNT=$(mktemp -d /tmp/airhand-mnt.XXXXXX)
+if [ -z "$MNT" ]; then
+  echo "-- 建临时挂载点失败"
+  open "@DMG@"
   exit 1
 fi
+# -mountpoint 指定挂载点：靠解析 /Volumes 文本在卷名重复（Airhand 1、Airhand 2）时会抓错
+if ! hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "@DMG@" >/dev/null; then
+  echo "-- 挂载失败，改为手动安装"
+  rmdir "$MNT" 2>/dev/null
+  open "@DMG@"
+  exit 1
+fi
+echo "-- 已挂载到 $MNT"
+
+SRC=$(find "$MNT" -maxdepth 1 -name "*.app" -print -quit)
+if [ -z "$SRC" ]; then
+  echo "-- dmg 里没有 .app"
+  hdiutil detach "$MNT" -quiet 2>/dev/null
+  rmdir "$MNT" 2>/dev/null
+  open "@DMG@"
+  exit 1
+fi
+echo "-- 新包 $SRC"
 
 NEW="@DIR@/.airhand-new.app"
 OLD="@DIR@/.airhand-old.app"
 rm -rf "$NEW" "$OLD"
-echo "拷贝 $SRC → $NEW"
 if ! ditto "$SRC" "$NEW"; then
-  echo "拷贝失败（可能没有写权限），打开 dmg 让用户手动拖"
+  echo "-- 拷贝失败（多半是 @DIR@ 没有写权限），打开 dmg 让用户手动拖"
   rm -rf "$NEW"
-  open "$MNT"
+  hdiutil detach "$MNT" -quiet 2>/dev/null
+  rmdir "$MNT" 2>/dev/null
+  open "@DMG@"
   exit 1
 fi
-hdiutil detach "$MNT" -quiet
+hdiutil detach "$MNT" -quiet 2>/dev/null || hdiutil detach "$MNT" -force -quiet 2>/dev/null
+rmdir "$MNT" 2>/dev/null
 xattr -dr com.apple.quarantine "$NEW" 2>/dev/null
+echo "-- 已拷贝到 $NEW，准备替换"
 
-# 原子替换：旧的先挪开，新的再挪进来；失败就还原，绝不出现「旧的删了、新的没进来」
-if mv "@TARGET@" "$OLD" 2>/dev/null; then
-  if mv "$NEW" "@TARGET@"; then
-    echo "替换完成，重新打开"
-    open "@TARGET@"
-    sleep 3
-    rm -rf "$OLD"
-  else
-    echo "换名失败，回滚"
-    mv "$OLD" "@TARGET@"
-    open "@DMG@"
-    exit 1
-  fi
-else
-  echo "旧版本挪不动（权限？），尝试直接覆盖"
+# 原子替换：旧的先挪开，新的再挪进来；任何一步失败都还原，绝不出现「旧的没了、新的没进来」
+if ! mv "@TARGET@" "$OLD" 2>/dev/null; then
+  echo "-- 旧版本挪不动（权限？），打开 dmg 让用户手动拖"
   rm -rf "$NEW"
   open "@DMG@"
   exit 1
 fi
-"#
+if mv "$NEW" "@TARGET@"; then
+  echo "-- 替换完成，启动新版本"
+  if open "@TARGET@"; then
+    echo "-- 完成（旧版本留在 $OLD，下次更新时清掉）"
+    exit 0
+  fi
+  echo "-- 新版本启动失败，回滚"
+  rm -rf "@TARGET@" 2>/dev/null
+  mv "$OLD" "@TARGET@" 2>/dev/null
+  open "@TARGET@" 2>/dev/null
+  exit 1
+fi
+echo "-- 换名失败，回滚"
+mv "$OLD" "@TARGET@" 2>/dev/null
+open "@TARGET@" 2>/dev/null
+exit 1
+"##
     .replace("@LOG@", &log.display().to_string())
     .replace("@PID@", &pid.to_string())
     .replace("@DMG@", &dmg.display().to_string())

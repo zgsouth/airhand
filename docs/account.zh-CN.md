@@ -184,9 +184,12 @@ account-api ── releases 表（platform / channel / version / build / sha256 
 - 三个平台的行为不一样：
   - **Windows**：下载 `.exe` 后直接拉起 NSIS 安装程序，按提示装完即可（覆盖安装，TCC/权限不受影响）；
   - **Android**：下载 `.apk` 后拉起系统安装器，第一次要先允许「安装未知来源的应用」；
-  - **macOS**：下载 `.dmg` 后**自动替换**：Airhand 先退出，一个独立脚本挂载 dmg，用 `ditto` 把新的 `.app` 拷到同目录的
-    `.airhand-new.app`，再「旧的重命名 → 新的换名进来」做**原子替换**（失败自动回滚），去掉隔离属性后重新打开。
-    macOS 不允许覆盖正在运行的 app，所以必须先退出；脚本日志在 `$TMPDIR/airhand-update.log`，
+  - **macOS**：下载 `.dmg` 后**自动替换**：点「安装」后由 Rust 侧安排 Airhand 自己退出（不依赖界面），
+    独立脚本再兜一层「等 5 秒 → SIGTERM → SIGKILL」，确认进程真的没了才动手；然后用
+    `hdiutil attach -mountpoint` 挂到临时目录（不靠解析 `/Volumes` 文本，卷名重复也不会抓错），
+    `ditto` 把新的 `.app` 拷到同目录的 `.airhand-new.app`，再「旧的重命名 → 新的换名进来」做**原子替换**
+    （失败自动回滚并打开旧版），去掉隔离属性后重新打开。
+    脚本日志在 `$TMPDIR/airhand-update.log`（`tail -40 $TMPDIR/airhand-update.log`）；
     没有写权限时退化成打开 dmg 让你手动拖；
   - **iOS**：不做（未签名 IPA 必须重签，客户端装不了自己）。
 

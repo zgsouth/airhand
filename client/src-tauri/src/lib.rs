@@ -614,17 +614,18 @@ fn set_autostart(app: &AppHandle, on: bool) {
 
 /// 退出 Airhand。Windows 安装版：被控端也停止（和直接运行时一样，退出后本机不能再被控制）
 fn quit(app: &AppHandle) {
-    let state = app.state::<AppState>();
     #[cfg(windows)]
-    if state.service_mode
-        && let Err(e) = winsvc::stop()
     {
-        warn!("can't stop the Airhand service: {e:#}");
+        let state = app.state::<AppState>();
+        if state.service_mode
+            && let Err(e) = winsvc::stop()
+        {
+            warn!("can't stop the Airhand service: {e:#}");
+        }
     }
-    let mut sv = state.services.lock().unwrap();
-    sv.host = None;
-    sv.controller = None;
-    drop(sv);
+    // 停被控端、锁屏、恢复虚拟显示器、收拾 webview 都在 RunEvent::Exit 里统一做。
+    // 这里只发退出请求：先锁住 services 再 Drop 被控端时，若它正在收尾就会等这把锁，
+    // 表现就是「点了退出 / 更新点了安装，程序不关」。
     app.exit(0);
 }
 

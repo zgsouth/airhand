@@ -7,7 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { api, type UpdatePolicy, type UpdateRelease } from "./api";
 import { baseUrl } from "./account";
-import { quitApp } from "./actions";
+import { hostAction } from "./actions";
 import { OS } from "./platform";
 
 export type UpdatePhase = "idle" | "checking" | "uptodate" | "available" | "downloading" | "downloaded" | "failed";
@@ -130,15 +130,16 @@ export async function downloadNow(): Promise<void> {
   }
 }
 
-/** 交给系统安装（Windows 拉起安装程序，macOS 打开 dmg） */
+/** 交给系统安装（Windows 拉起安装程序，macOS 起脚本替换并重启） */
 export async function installNow(): Promise<void> {
   const { file } = snapshot;
   if (!api.updates || !file) return;
   try {
     await api.updates.install(file);
-    // macOS 不允许覆盖正在运行的 .app：Rust 那边起了个脚本，等我们退出后再替换并重新打开，
-    // 所以这里必须真的退出，不然脚本会一直等（最多等 60 秒）。
-    if (OS === "mac") await quitApp();
+    // macOS 不允许覆盖正在运行的 .app：Rust 那边写完脚本就安排自己退出了（不依赖这里），
+    // 这一句只是让它退得更快。不 await、也不等设备列表保存 —— 退出前多等一秒半，
+    // 用户看到的就是「点了安装，什么都没发生」。
+    if (OS === "mac") hostAction({ cmd: "quit" });
   } catch (e) {
     set({ phase: "failed", error: String(e) });
   }
