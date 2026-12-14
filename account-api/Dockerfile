@@ -17,6 +17,7 @@ WORKDIR /app
 ENV NODE_ENV=production \
     PORT=8080 \
     DB_PATH=/data/account.db \
+    RELEASES_DIR=/data/releases \
     TZ=Asia/Shanghai
 
 # 国内网络慢时：--build-arg NPM_REGISTRY=https://registry.npmmirror.com
@@ -27,9 +28,9 @@ RUN npm config set registry "$NPM_REGISTRY" \
  && npm install --omit=dev --no-audit --no-fund \
  && npm cache clean --force
 
-COPY server.js ./
+COPY server.js releases.js admin.html ./
 
-RUN mkdir -p /data
+RUN mkdir -p /data /data/releases
 
 EXPOSE 8080
 

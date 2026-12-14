@@ -657,11 +657,36 @@ export interface Backend {
   remoteClose(sid: number, file: number): void;
   /** 桌面版的无边框窗口（标题栏和窗口按钮由界面自己画）；网页版在浏览器里，为 null */
   readonly frame: WindowFrame | null;
-  /** 自动更新（只有桌面版；网页控制台随 Docker 镜像更新） */
+  /** 自建更新（只有桌面版）：版本清单和安装包都在自己的 account-api 上，见 lib/update.ts */
+  readonly updates?: Updates;
   /** 改中转服务器的设置（只有桌面版） */
   readonly serverSettings?: ServerSettings;
   /** 本机的被控端（只有桌面版；网页版的控制端不能被控制） */
   readonly host?: LocalHost;
+}
+
+/** 一条已发布的版本（account-api 的 `GET /release/latest`） */
+export interface UpdateRelease {
+  id: number;
+  version: string;
+  build: number;
+  filename: string;
+  size: number;
+  sha256: string;
+  notes: string;
+  mandatory: boolean;
+  /** 相对路径，例如 `/release/12/download` */
+  path: string;
+}
+
+/** 自建更新：查版本、下安装包、交给系统安装。只有桌面版有 */
+export interface Updates {
+  /** 返回 null 表示已经是最新的 */
+  check(base: string, current: string): Promise<UpdateRelease | null>;
+  /** 下载并校验 sha256，返回本地文件路径；进度通过 onProgress 回调 */
+  download(base: string, release: UpdateRelease, onProgress: (received: number, total: number) => void): Promise<string>;
+  /** Windows 拉起安装程序，macOS 打开 dmg */
+  install(path: string): Promise<void>;
 }
 
 /** 无边框窗口的操作。拖动和双击最大化由 Tauri 按 data-tauri-drag-region 处理 */

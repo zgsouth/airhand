@@ -21,7 +21,7 @@ services:
 
   # ===== 新增：账号 + 设备目录服务 =====
   account-api:
-    image: account-api:0.2.0
+    image: account-api:0.3.0
     container_name: account-api
     restart: unless-stopped
     ports:
@@ -36,4 +36,6 @@ services:
       # 配对码静态加密密钥，必须是 32 字节的 base64
       DEVICE_SECRET: ${DEVICE_SECRET:?DEVICE_SECRET is required}
       DB_PATH: /data/account.db
+      # 安装包放这里（和 SQLite 同一个卷，备份一起拷走）
+      RELEASES_DIR: /data/releases
     logging: *logging

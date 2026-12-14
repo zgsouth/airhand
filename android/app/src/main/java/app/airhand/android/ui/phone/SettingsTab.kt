@@ -1,6 +1,9 @@
 package app.airhand.android.ui.phone
 
+import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.StayCurrentLandscape
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
@@ -77,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.airhand.android.AirhandApp
 import app.airhand.android.BuildConfig
+import app.airhand.android.core.Updates
 import app.airhand.android.R
 import app.airhand.android.controller.VideoDecoder
 import app.airhand.android.core.Code
@@ -97,6 +102,7 @@ import app.airhand.android.ui.QualityControls
 import app.airhand.android.ui.SectionTitle
 import app.airhand.android.ui.languageName
 import app.airhand.android.ui.rememberAppLanguage
+import java.io.File
 import app.airhand.android.ui.session.Gestures
 import app.airhand.android.ui.snapPercent
 import app.airhand.android.ui.theme.Brand
@@ -281,6 +287,7 @@ internal fun SettingsTab(modifier: Modifier, snackbar: SnackbarHostState, catego
 
                     SectionTitle(stringResource(R.string.settings_about))
                     Item(Icons.Outlined.Info, stringResource(R.string.version), stringResource(R.string.version_value, BuildConfig.VERSION_NAME, Native.protocolVersion()))
+                    UpdateRow(ctx, scope)
                     Item(
                         Icons.Outlined.BugReport,
                         stringResource(R.string.crash_log),
@@ -512,6 +519,112 @@ private fun CrashLogDialog(onDismiss: () -> Unit, onCopy: (String) -> Unit, onSh
             TextButton(onClick = onClear) { Text(stringResource(R.string.clear), color = MaterialTheme.colorScheme.error) }
         },
     )
+}
+
+/**
+ * 自建更新（见 core/Updates.kt）：手动检查 → 看更新说明 → 下载（显示进度）→ 拉起系统安装器。
+ * 只在设置里手动触发，没有后台自动检查。
+ */
+@Composable
+private fun UpdateRow(ctx: Context, scope: kotlinx.coroutines.CoroutineScope) {
+    val app = AirhandApp.instance
+    val base = app.accounts.value?.base?.ifBlank { BuildConfig.ACCOUNT_API }.orEmpty()
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var release by remember { mutableStateOf<Updates.Release?>(null) }
+    var pct by remember { mutableIntStateOf(-1) }
+    var file by remember { mutableStateOf<File?>(null) }
+    val main = remember { Handler(Looper.getMainLooper()) }
+
+    Item(
+        Icons.Outlined.SystemUpdate,
+        stringResource(R.string.update_check),
+        status ?: "v${BuildConfig.VERSION_NAME}",
+        enabled = !busy,
+    ) {
+        if (busy) return@Item
+        if (base.isBlank()) {
+            status = ctx.getString(R.string.update_no_source)
+            return@Item
+        }
+        busy = true
+        status = ctx.getString(R.string.update_checking)
+        scope.launch {
+            val r = runCatching { Updates.check(base, BuildConfig.VERSION_NAME) }
+            r.onSuccess { found ->
+                if (found == null) {
+                    status = ctx.getString(R.string.update_up_to_date)
+                } else {
+                    release = found
+                    status = ctx.getString(R.string.update_available, found.version)
+                }
+            }.onFailure { e ->
+                status = ctx.getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
+            }
+            busy = false
+        }
+    }
+
+    release?.let { r ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) { release = null; file = null; pct = -1 } },
+            title = { Text(stringResource(R.string.update_available, r.version)) },
+            text = {
+                Column {
+                    if (r.notes.isNotBlank()) {
+                        Text(r.notes, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (r.mandatory) {
+                        Text(stringResource(R.string.update_mandatory), color = Brand.warn)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text(
+                        when {
+                            pct >= 0 && file == null -> ctx.getString(R.string.update_downloading, r.version, pct)
+                            file != null -> ctx.getString(R.string.update_downloaded)
+                            else -> ctx.getString(R.string.update_install_hint)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                val ready = file != null
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        if (ready) {
+                            val ok = Updates.install(ctx, file!!)
+                            if (!ok) status = ctx.getString(R.string.update_need_permission)
+                        } else {
+                            busy = true
+                            pct = 0
+                            scope.launch {
+                                val r2 = runCatching {
+                                    Updates.download(ctx, base, r) { received, total ->
+                                        val p = if (total > 0) ((received * 100) / total).toInt() else 0
+                                        main.post { pct = p }
+                                    }
+                                }
+                                r2.onSuccess { file = it; pct = -1; status = ctx.getString(R.string.update_downloaded) }
+                                    .onFailure { status = ctx.getString(R.string.update_failed, it.message ?: "") }
+                                busy = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(if (ready) R.string.update_install else R.string.update_download))
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { release = null; file = null; pct = -1 }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }
 
 /** 预览只显示开头这么多（长文本放进 Text 里会卡），复制、分享的是全部 */

@@ -7,7 +7,8 @@
 // * 更新（桌面版，有更新源的构建才有）；
 // * 关于：版本、配置文件、快捷键、卸载（macOS）、退出 Airhand。
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { api, toProblem, type HostState, type PrivacyChange, type Problem, type ServerConfig } from "../lib/api";
+import { api, toProblem, type HostState, type PrivacyChange, type Problem, type ServerConfig, type UpdateRelease } from "../lib/api";
+import { baseUrl } from "../lib/account";
 import { hostAction } from "../lib/actions";
 import { useT, type MsgKey } from "../lib/i18n";
 import { problemText } from "../lib/messages";
@@ -20,6 +21,7 @@ import {
   IconCheck,
   IconContrast,
   IconCopy,
+  IconDownload,
   IconInfo,
   IconLogOut,
   IconMonitor,
@@ -39,6 +41,7 @@ const SECTIONS: { id: SettingsSection; label: MsgKey; icon: typeof IconSettings 
   { id: "general", label: "settings.general", icon: IconSettings },
   { id: "host", label: "settings.host", icon: IconMonitor },
   { id: "server", label: "settings.server", icon: IconServer },
+  { id: "updates", label: "settings.updates", icon: IconDownload },
   { id: "about", label: "settings.about", icon: IconInfo },
 ];
 
@@ -90,6 +93,7 @@ export function SettingsView() {
           {section === "general" && <GeneralPage />}
           {section === "host" && host && <HostPage host={host} />}
           {section === "server" && <ServerPage />}
+          {section === "updates" && api.updates && <UpdatesPage />}
           {section === "about" && <AboutPage />}
         </div>
       </div>
@@ -911,6 +915,161 @@ function ServerForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: (cfg
       </div>
     </form>
   );
+}
+
+// ───────────────────────── 更新 ─────────────────────────
+
+type UpdatePhase = "idle" | "checking" | "uptodate" | "available" | "downloading" | "downloaded" | "failed";
+
+/**
+ * 自建更新：版本清单和安装包都在自己的 account-api 上（见 account-api/releases.js）。
+ * 只在打开这一页、点「检查更新」时才去查，没有后台定时检查。
+ */
+function UpdatesPage() {
+  const t = useT();
+  const app = useStore((s) => s.app);
+  const base = baseUrl();
+  const [phase, setPhase] = useState<UpdatePhase>("idle");
+  const [release, setRelease] = useState<UpdateRelease | null>(null);
+  const [file, setFile] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ received: number; total: number } | null>(null);
+  const busy = phase === "checking" || phase === "downloading";
+
+  const check = async () => {
+    if (!api.updates) return;
+    if (!base) {
+      setError(t("update.noSource"));
+      setPhase("failed");
+      return;
+    }
+    setPhase("checking");
+    setError(null);
+    setRelease(null);
+    setFile(null);
+    setProgress(null);
+    try {
+      const found = await api.updates.check(base, app?.version ?? "0.0.0");
+      if (found) {
+        setRelease(found);
+        setPhase("available");
+      } else {
+        setPhase("uptodate");
+      }
+    } catch (e) {
+      setError(String(e));
+      setPhase("failed");
+    }
+  };
+
+  const download = async () => {
+    if (!api.updates || !release) return;
+    setPhase("downloading");
+    setError(null);
+    setProgress({ received: 0, total: release.size });
+    try {
+      const path = await api.updates.download(base, release, (received, total) =>
+        setProgress({ received, total }),
+      );
+      setFile(path);
+      setPhase("downloaded");
+    } catch (e) {
+      setError(String(e));
+      setPhase("failed");
+    }
+  };
+
+  const install = async () => {
+    if (!api.updates || !file) return;
+    try {
+      await api.updates.install(file);
+    } catch (e) {
+      setError(String(e));
+      setPhase("failed");
+    }
+  };
+
+  const pct = progress && progress.total > 0 ? Math.min(100, Math.floor((progress.received * 100) / progress.total)) : 0;
+  const status =
+    phase === "checking"
+      ? t("update.checking")
+      : phase === "uptodate"
+        ? t("update.upToDate")
+        : phase === "available" && release
+          ? t("update.available", { version: release.version })
+          : phase === "downloading" && release
+            ? t("update.downloading", { version: release.version, pct: String(pct) })
+            : phase === "downloaded"
+              ? t("update.downloaded")
+              : phase === "failed"
+                ? error ?? t("update.failedCheck", { reason: error ?? "" })
+                : t("update.idle");
+
+  return (
+    <>
+      <h1 className="page-title">{t("settings.updates")}</h1>
+      <Group title={t("settings.about")}>
+        <Row title={t("update.current")}>
+          <span className="row-value">v{app?.version ?? "—"}</span>
+        </Row>
+        <Row title={t("update.source")} desc={base || t("update.noSource")}>
+          <span className="row-value ellipsis" title={base}>
+            {base || "—"}
+          </span>
+        </Row>
+      </Group>
+
+      <Group>
+        <Row title={t("update.check")} desc={status}>
+          <button className="primary-btn" disabled={busy || !api.updates} onClick={() => void check()}>
+            {phase === "checking" && <span className="spinner tiny" />}
+            <span>{phase === "checking" ? t("update.checking") : t("update.check")}</span>
+          </button>
+        </Row>
+
+        {release && (
+          <Row title={t("update.notes")} stack>
+            <div className="row-desc" style={{ whiteSpace: "pre-wrap" }}>{release.notes || "—"}</div>
+            <div className="row-desc">
+              {t("update.available", { version: release.version })} · {formatBytes(release.size)}
+              {release.mandatory && <span className="badge warn" style={{ marginLeft: 8 }}>{t("update.mandatory")}</span>}
+            </div>
+            {phase === "downloading" && progress && (
+              <div style={{ height: 6, borderRadius: 3, background: "var(--line, #d9dee7)", overflow: "hidden", marginTop: 8 }}>
+                <div style={{ height: "100%", width: `${pct}%`, background: "var(--brand, #2f6ee6)", transition: "width .2s" }} />
+              </div>
+            )}
+            <div className="row" style={{ gap: 8, marginTop: 10 }}>
+              {phase !== "downloaded" ? (
+                <button className="primary-btn" disabled={phase === "downloading"} onClick={() => void download()}>
+                  {t("update.download")}
+                </button>
+              ) : (
+                <button className="primary-btn" onClick={() => void install()}>
+                  {t("update.install")}
+                </button>
+              )}
+              {phase === "failed" && (
+                <button className="ghost-btn" onClick={() => void check()}>
+                  {t("update.retry")}
+                </button>
+              )}
+            </div>
+            <div className="row-desc">{t("update.installHint")}</div>
+          </Row>
+        )}
+      </Group>
+
+      <p className="group-foot">{t("update.sourceHint")}</p>
+    </>
+  );
+}
+
+/** 1048576 → "1.0 MB" */
+function formatBytes(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+  return `${n} B`;
 }
 
 // ───────────────────────── 关于 ─────────────────────────

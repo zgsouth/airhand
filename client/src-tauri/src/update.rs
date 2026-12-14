@@ -1,0 +1,226 @@
+//! 自建更新：版本清单和安装包都在自己的 account-api 上（不是 GitHub）。
+//!
+//! 分工：
+//! * 检查、下载都在 Rust 里做——安装包几十 MB，走 WebView 的 fetch 再交给前端等于把整个包搬一遍内存；
+//! * 安装只负责把安装程序拉起来，具体怎么装由系统和安装包自己决定；
+//! * 版本比较在服务器做（见 account-api/releases.js），这边只把当前版本号传上去。
+//!
+//! 只在「设置 → 更新」里手动触发，没有后台定时检查。
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter};
+use tokio::io::AsyncWriteExt;
+
+/// 服务端 `GET /release/latest` 返回的一条发布
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Release {
+    pub id: u64,
+    pub version: String,
+    pub build: u64,
+    pub filename: String,
+    pub size: u64,
+    pub sha256: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub mandatory: bool,
+    /// 相对路径（`/release/12/download`）：换 base 地址（NAS 换 IP）时不用改库
+    pub path: String,
+}
+
+#[derive(Clone, Serialize)]
+struct Progress {
+    received: u64,
+    total: u64,
+}
+
+/// 本机平台名，和 account-api 的 `PLATFORMS` 对上
+pub fn platform() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    }
+}
+
+fn join(base: &str, path: &str) -> String {
+    format!("{}{}", base.trim_end_matches('/'), path)
+}
+
+fn client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        // 内网是明文 HTTP，超时要给足（NAS 慢的时候几十 MB 要一会儿）
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(30 * 60))
+        .build()
+        .context("can't create the HTTP client")
+}
+
+/// 查最新版：`None` 表示已经是最新的（服务端 204）
+#[tauri::command]
+pub async fn update_check(base: String, current: String) -> Result<Option<Release>, String> {
+    check(&base, platform(), &current).await.map_err(|e| format!("{e:#}"))
+}
+
+async fn check(base: &str, platform: &str, current: &str) -> Result<Option<Release>> {
+    let url = format!(
+        "{}/release/latest?platform={}&channel=stable&current={}",
+        base.trim_end_matches('/'),
+        urlencode(platform),
+        urlencode(current),
+    );
+    let res = client()?
+        .get(&url)
+        .send()
+        .await
+        .with_context(|| format!("连不上更新服务器（{url}）"))?;
+    if res.status() == reqwest::StatusCode::NO_CONTENT {
+        return Ok(None);
+    }
+    if !res.status().is_success() {
+        let code = res.status().as_u16();
+        let body = res.text().await.unwrap_or_default();
+        bail!("更新服务器返回 {code}：{}", body.trim());
+    }
+    let release: Release = res.json().await.context("看不懂更新服务器的返回")?;
+    Ok(Some(release))
+}
+
+/// 下载安装包到临时目录，边下边算 sha256，下完校验。返回本地文件路径
+#[tauri::command]
+pub async fn update_download(
+    app: AppHandle,
+    base: String,
+    release: Release,
+) -> Result<String, String> {
+    download(&app, &base, &release).await.map(|p| p.display().to_string()).map_err(|e| format!("{e:#}"))
+}
+
+async fn download(app: &AppHandle, base: &str, release: &Release) -> Result<PathBuf> {
+    let url = join(base, &release.path);
+    let res = client()?
+        .get(&url)
+        .send()
+        .await
+        .with_context(|| format!("连不上下载地址（{url}）"))?;
+    if !res.status().is_success() {
+        bail!("下载失败：HTTP {}", res.status().as_u16());
+    }
+    let total = res.content_length().unwrap_or(release.size);
+
+    let dir = updates_dir();
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join(safe_name(&release.filename));
+    // 先写 .part，校验通过再改名：中途断了不会留下一个看起来正常的坏包
+    let part = file.with_extension("part");
+    let mut out = tokio::fs::File::create(&part).await?;
+
+    let mut hasher = Sha256::new();
+    let mut received: u64 = 0;
+    let mut last_emit: u64 = 0;
+    let mut stream = res.bytes_stream();
+    use futures_util::StreamExt;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.context("下载中断")?;
+        hasher.update(&chunk);
+        out.write_all(&chunk).await?;
+        received += chunk.len() as u64;
+        // 每 256 KB 报一次进度，别把 IPC 塞满
+        if received - last_emit >= 256 * 1024 || received == total {
+            last_emit = received;
+            let _ = app.emit("update:progress", Progress { received, total });
+        }
+    }
+    out.flush().await?;
+    drop(out);
+    let _ = app.emit("update:progress", Progress { received, total });
+
+    let digest = hasher.finalize();
+    let hex = digest.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    if !release.sha256.is_empty() && hex != release.sha256.to_lowercase() {
+        let _ = tokio::fs::remove_file(&part).await;
+        bail!("下载的文件校验不对（sha256 不匹配），已删除，请重试");
+    }
+    if release.size > 0 && received != release.size {
+        let _ = tokio::fs::remove_file(&part).await;
+        bail!("下载不完整（{received}/{size} 字节），请重试", size = release.size);
+    }
+    tokio::fs::rename(&part, &file).await?;
+    Ok(file)
+}
+
+/// 把安装包交给系统：Windows 拉起安装程序，macOS 挂载 dmg
+#[tauri::command]
+pub fn update_install(path: String) -> Result<(), String> {
+    install(Path::new(&path)).map_err(|e| format!("{e:#}"))
+}
+
+fn install(path: &Path) -> Result<()> {
+    if !path.exists() {
+        bail!("安装包不见了：{}", path.display());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new(path)
+            .spawn()
+            .with_context(|| format!("启动安装程序失败：{}", path.display()))?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(path)
+            .spawn()
+            .context("打开 dmg 失败")?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = path;
+        bail!("这个平台暂不支持自动安装，请手动安装")
+    }
+}
+
+fn updates_dir() -> PathBuf {
+    std::env::temp_dir().join("airhand-updates")
+}
+
+/// 文件名只留下安全的字符，避免服务端给个带路径的名字写到别处
+fn safe_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+') { c } else { '_' })
+        .collect();
+    let cleaned = cleaned.trim_matches('.').to_string();
+    if cleaned.is_empty() { "airhand-update".into() } else { cleaned }
+}
+
+/// 只对 query 里的几个已知字符编码，够用（平台名和版本号都是 ASCII）
+fn urlencode(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '.' | '-' | '_' | '~' => c.to_string(),
+            other => other.to_string().bytes().map(|b| format!("%{b:02X}")).collect(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_paths_and_names_are_sanitised() {
+        assert_eq!(safe_name("Airhand_0.4.6_windows-x64-setup.exe"), "Airhand_0.4.6_windows-x64-setup.exe");
+        assert_eq!(safe_name("../../etc/passwd"), "_.._etc_passwd");
+        assert_eq!(safe_name(""), "airhand-update");
+        assert_eq!(join("http://a:8080/", "/release/1/download"), "http://a:8080/release/1/download");
+        assert_eq!(urlencode("0.4.6-rc.1"), "0.4.6-rc.1");
+    }
+}

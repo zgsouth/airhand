@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Airhand 发布管理</title>
+<style>
+  :root { color-scheme: light; --line: #d9dee7; --ink: #1b2333; --dim: #6b7688; --brand: #2f6ee6; --bad: #c0392b; --good: #1c8a4b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 20px 60px; font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--ink); background: #f6f8fb; }
+  main { max-width: 1040px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; }
+  .hint { color: var(--dim); margin: 0 0 18px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+  input, select, textarea, button { font: inherit; }
+  input[type=text], input[type=password], input[type=file], select, textarea {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink);
+  }
+  textarea { min-height: 76px; resize: vertical; }
+  button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 13px; }
+  th { color: var(--dim); font-weight: 500; }
+  code { font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--dim); word-break: break-all; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; border: 1px solid var(--line); }
+  .pill.on { color: var(--good); border-color: #bfe3cd; background: #eefaf3; }
+  .pill.off { color: var(--dim); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .msg { margin-top: 12px; min-height: 20px; font-size: 13px; }
+  .msg.bad { color: var(--bad); }
+  .msg.good { color: var(--good); }
+  .hidden { display: none !important; }
+  .notes { max-width: 260px; white-space: pre-wrap; color: var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Airhand 发布管理</h1>
+  <p class="hint">上传安装包 → 填版本 → 发布。客户端在「设置 → 更新」里手动检查时会拿到最新的已发布版本。</p>
+
+  <!-- 登录 -->
+  <section id="login" class="card">
+    <h2 style="margin-top:0">登录</h2>
+    <div class="grid">
+      <div><label>用户名</label><input id="user" type="text" autocomplete="username" /></div>
+      <div><label>密码</label><input id="pass" type="password" autocomplete="current-password" /></div>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="primary" id="loginBtn">登录</button></div>
+    <div class="msg" id="loginMsg"></div>
+  </section>
+
+  <!-- 上传 -->
+  <section id="panel" class="card hidden">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">上传新版本</h2>
+      <button id="logoutBtn">退出</button>
+    </div>
+    <div class="grid" style="margin-top:14px">
+      <div>
+        <label>平台</label>
+        <select id="platform">
+          <option value="windows">Windows（.exe）</option>
+          <option value="android">Android（.apk）</option>
+          <option value="macos">macOS（.dmg）</option>
+        </select>
+      </div>
+      <div>
+        <label>通道</label>
+        <select id="channel">
+          <option value="stable">正式版</option>
+          <option value="beta">测试版</option>
+        </select>
+      </div>
+      <div><label>版本号（X.Y.Z 或 X.Y.Z-rc.N）</label><input id="version" type="text" placeholder="0.4.6" /></div>
+      <div><label>强制更新</label><select id="mandatory"><option value="0">否（用户可跳过）</option><option value="1">是</option></select></div>
+      <div style="grid-column: 1 / -1"><label>更新说明（纯文本，客户端原样显示）</label><textarea id="notes" placeholder="这一版改了什么"></textarea></div>
+      <div style="grid-column: 1 / -1"><label>安装包</label><input id="file" type="file" /></div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="primary" id="uploadBtn">上传</button>
+      <span class="hint" style="margin:0">上传后是「未发布」状态，确认无误再点发布。</span>
+    </div>
+    <div class="msg" id="uploadMsg"></div>
+  </section>
+
+  <!-- 列表 -->
+  <section id="listCard" class="card hidden" style="margin-top:20px">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">已上传的版本</h2>
+      <button id="reloadBtn">刷新</button>
+    </div>
+    <table>
+      <thead>
+      <tr><th>平台</th><th>通道</th><th>版本</th><th>大小</th><th>说明</th><th>状态</th><th>操作</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="msg" id="listMsg"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const TOKEN_KEY = 'airhand.admin.token';
+let token = localStorage.getItem(TOKEN_KEY) || '';
+
+const PLATFORM_LABEL = { windows: 'Windows', android: 'Android', macos: 'macOS' };
+
+function show(sel, on) { $(sel).classList.toggle('hidden', !on); }
+
+function setMsg(id, text, kind) {
+  const el = $(id);
+  el.textContent = text || '';
+  el.className = 'msg' + (kind ? ' ' + kind : '');
+}
+
+function fmtSize(n) {
+  if (n > 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  if (n > 1024) return (n / 1024).toFixed(0) + ' KB';
+  return n + ' B';
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({}, opts.headers, token ? { Authorization: 'Bearer ' + token } : {});
+  const res = await fetch(path, Object.assign({}, opts, { headers }));
+  if (res.status === 401) {
+    logout();
+    throw new Error('登录已失效，请重新登录');
+  }
+  const type = res.headers.get('content-type') || '';
+  const body = type.includes('application/json') ? await res.json() : await res.text();
+  if (!res.ok) throw new Error((body && body.error) || 'HTTP ' + res.status);
+  return body;
+}
+
+function logout() {
+  token = '';
+  localStorage.removeItem(TOKEN_KEY);
+  show('login', true);
+  show('panel', false);
+  show('listCard', false);
+}
+
+async function login() {
+  setMsg('loginMsg', '登录中…');
+  try {
+    const res = await fetch('/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: $('user').value.trim(), password: $('pass').value }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || '用户名或密码不对');
+    token = body.token;
+    localStorage.setItem(TOKEN_KEY, token);
+    setMsg('loginMsg', '', '');
+    enterPanel();
+  } catch (e) {
+    setMsg('loginMsg', e.message, 'bad');
+  }
+}
+
+function enterPanel() {
+  show('login', false);
+  show('panel', true);
+  show('listCard', true);
+  loadList();
+}
+
+async function loadList() {
+  try {
+    const rows = await api('/admin/releases');
+    const tbody = $('rows');
+    tbody.innerHTML = '';
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="hint">还没有上传过版本</td></tr>';
+      return;
+    }
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      const state = r.published ? '<span class="pill on">已发布</span>' : '<span class="pill off">未发布</span>';
+      tr.innerHTML = `
+        <td>${PLATFORM_LABEL[r.platform] || r.platform}</td>
+        <td>${r.channel === 'stable' ? '正式版' : '测试版'}</td>
+        <td>${r.version}<br><code>build ${r.build}</code></td>
+        <td>${fmtSize(r.size)}</td>
+        <td class="notes">${(r.notes || '').replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]) || '—'}</td>
+        <td>${state}</td>
+        <td></td>`;
+      const actions = tr.lastElementChild;
+      const pub = document.createElement('button');
+      pub.textContent = r.published ? '撤回' : '发布';
+      pub.onclick = async () => {
+        try {
+          await api('/admin/releases/' + r.id + '/publish', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ published: !r.published }),
+          });
+          loadList();
+        } catch (e) {
+          setMsg('listMsg', e.message, 'bad');
+        }
+      };
+      const del = document.createElement('button');
+      del.textContent = '删除';
+      del.className = 'danger';
+      del.style.marginLeft = '6px';
+      del.onclick = async () => {
+        if (!confirm(`删除 ${r.platform} ${r.version} 的安装包？文件也会一起删掉。`)) return;
+        try {
+          await api('/admin/releases/' + r.id, { method: 'DELETE' });
+          loadList();
+        } catch (e) {
+          setMsg('listMsg', e.message, 'bad');
+        }
+      };
+      actions.append(pub, del);
+      tbody.append(tr);
+    }
+  } catch (e) {
+    setMsg('listMsg', e.message, 'bad');
+  }
+}
+
+async function upload() {
+  const file = $('file').files[0];
+  if (!file) return setMsg('uploadMsg', '先选一个安装包', 'bad');
+  const fd = new FormData();
+  fd.append('platform', $('platform').value);
+  fd.append('channel', $('channel').value);
+  fd.append('version', $('version').value.trim());
+  fd.append('notes', $('notes').value);
+  fd.append('mandatory', $('mandatory').value);
+  fd.append('file', file);
+  $('uploadBtn').disabled = true;
+  setMsg('uploadMsg', '上传中…（大包要一会儿，别关页面）');
+  try {
+    const r = await api('/admin/releases', { method: 'POST', body: fd });
+    setMsg('uploadMsg', `已上传 ${PLATFORM_LABEL[r.platform] || r.platform} ${r.version}，记得点「发布」`, 'good');
+    $('version').value = '';
+    $('notes').value = '';
+    $('file').value = '';
+    loadList();
+  } catch (e) {
+    setMsg('uploadMsg', e.message, 'bad');
+  } finally {
+    $('uploadBtn').disabled = false;
+  }
+}
+
+$('loginBtn').onclick = login;
+$('pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+$('logoutBtn').onclick = logout;
+$('uploadBtn').onclick = upload;
+$('reloadBtn').onclick = loadList;
+
+if (token) {
+  enterPanel();
+}
+</script>
+</body>
+</html>

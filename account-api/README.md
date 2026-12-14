@@ -29,6 +29,13 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | GET | `/device/credential?device_uuid=` | Bearer | 按需返回明文 `pairing_code` |
 | DELETE | `/device?device_uuid=` | Bearer | 删除设备（可选，清理脏数据用） |
 | GET | `/healthz` | 否 | 健康检查，返回 `{ok,version}` |
+| GET | `/release/latest?platform=&channel=&current=` | 否 | 有没有新版：返回那条发布（含 `version/size/sha256/notes/path`），已是最新返回 204 |
+| GET | `/release/:id/download` | 否 | 下载安装包，支持 Range（断点续传） |
+| GET | `/admin` | 登录后 | 上传 / 发布 / 撤回 / 删除安装包的网页 |
+| GET | `/admin/releases` | Bearer | 发布列表 |
+| POST | `/admin/releases` | Bearer | multipart 上传：`platform`、`channel`、`version`、`notes`、`mandatory`、`file` |
+| POST | `/admin/releases/:id/publish` | Bearer | `{published:true|false}` 发布或撤回 |
+| DELETE | `/admin/releases/:id` | Bearer | 删除记录和文件 |
 
 ## 环境变量
 
@@ -38,6 +45,8 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | `TOKEN_SECRET` | 是 | 签发 token 的密钥，随机长字符串 |
 | `DEVICE_SECRET` | 是 | 配对码加密密钥，**32 字节 base64**（`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`） |
 | `DB_PATH` | 否 | 默认 `/data/account.db` |
+| `RELEASES_DIR` | 否 | 安装包目录，默认 `/data/releases` |
+| `PUBLIC_BASE_URL` | 否 | 反代/域名访问时填完整地址，下载链接会带上它 |
 | `PORT` | 否 | 默认 `8080` |
 
 `TOKEN_SECRET` 和 `DEVICE_SECRET` 必须不同。

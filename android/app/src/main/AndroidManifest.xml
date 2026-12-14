@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 游戏让手柄震动：接着的手柄自己的马达（InputDevice 的 Vibrator） -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- 电视没有触摸屏和麦克风也能安装 -->
@@ -98,6 +99,18 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+
+        <!-- 自建更新：下载好的 APK 通过它交给系统安装器 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/updates_paths" />
+        </provider>
 
         <!-- 剪贴板里的文件：对方复制的文件（content URI），别的应用读的时候才向对方取 -->
         <provider

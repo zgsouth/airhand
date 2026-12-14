@@ -40,6 +40,7 @@ pub mod status;
 mod sysinfo;
 mod theme;
 mod tray;
+mod update;
 #[cfg(target_os = "macos")]
 mod uninstall;
 #[cfg(windows)]
@@ -1117,6 +1118,9 @@ pub fn run() {
             account_session_clear,
             account_pinned,
             account_pinned_save,
+            update::update_check,
+            update::update_download,
+            update::update_install,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

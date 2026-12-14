@@ -14,6 +14,7 @@ import type {
   SavedDevice,
   ServerConfig,
   ServerSettings,
+  UpdateRelease,
   WindowFrame,
 } from "../api";
 import { ConsoleLink } from "../console";
@@ -24,6 +25,26 @@ import type { ThemePref } from "../theme";
 function unlistenLater(p: Promise<UnlistenFn>): () => void {
   return () => void p.then((f) => f());
 }
+
+/** 自建更新：下载和校验都在 Rust 里做（见 src-tauri/src/update.rs），进度用事件回传 */
+const updates = {
+  check: (base: string, current: string) => invoke<UpdateRelease | null>("update_check", { base, current }),
+  download: async (
+    base: string,
+    release: UpdateRelease,
+    onProgress: (received: number, total: number) => void,
+  ) => {
+    const off = await listen<{ received: number; total: number }>("update:progress", (e) =>
+      onProgress(e.payload.received, e.payload.total),
+    );
+    try {
+      return await invoke<string>("update_download", { base, release });
+    } finally {
+      off();
+    }
+  },
+  install: (path: string) => invoke<void>("update_install", { path }),
+};
 
 function windowFrame(): WindowFrame {
   const w = getCurrentWindow();
@@ -81,6 +102,7 @@ class DesktopConsole extends ConsoleLink implements Backend {
   readonly popouts = popoutFrames;
   readonly serverSettings = serverSettings;
   readonly host = host;
+  readonly updates = updates;
 
   constructor() {
     super(() => invoke<string>("console_url"));

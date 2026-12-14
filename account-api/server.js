@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // ---------- 配置 ----------
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const PORT = Number(process.env.PORT || 8080);
 const DB_PATH = process.env.DB_PATH || '/data/account.db';
 const AUTH_USERNAME = process.env.AUTH_USERNAME;
@@ -261,6 +261,14 @@ app.delete('/device', authMiddleware, (req, res) => {
 
 // 健康检查（顺便报版本：升级后 curl 一下就知道新镜像起没起来）
 app.get('/healthz', (req, res) => res.json({ ok: true, version: VERSION }));
+
+// ---------- 发布管理（自建更新机制） ----------
+// 安装包托管在这台服务上，客户端「设置 → 更新」手动检查时来这里查最新版。
+// /release/* 不鉴权：还没登录的客户端也要能查更新；/admin/* 全部要登录。
+require('./releases')(app, { db, authMiddleware });
+
+// 上传界面：一个静态页，登录后在同一页上传 / 发布 / 撤回 / 删除
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'admin.html')));
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`account-api ${VERSION} listening on :${PORT}, db=${DB_PATH}`);

@@ -125,6 +125,43 @@ Refused to connect ... violates Content Security Policy directive "connect-src .
 
 症状都是"网络错误"，而且服务端日志里什么都没有——先怀疑这三条。
 
+## 自建更新（版本与安装包）
+
+自动更新已经从客户端里整个删掉（不再连 GitHub），换成这套：**版本清单和安装包都放在自己的 account-api 上**，
+客户端在「设置 → 更新」里手动检查。没有后台定时检查，也不会自己悄悄装。
+
+```
+客户端（Windows / Android / macOS）
+   │  GET /release/latest?platform=windows&current=0.4.5
+   ▼
+account-api ── releases 表（platform / channel / version / build / sha256 / notes / published）
+   │  GET /release/:id/download（支持 Range）
+   ▼
+/data/releases/12-Airhand_0.4.6_windows-x64-setup.exe
+```
+
+发布（连 NAS 的局域网里打开 `http://<NAS>:<端口>/admin`）：
+
+1. 登录（就是 account-api 的 `AUTH_USERNAME` / `AUTH_PASSWORD`）
+2. 选平台、通道，填版本号（`0.4.6` 或 `0.4.6-rc.1`），写更新说明，选安装包，上传
+3. 列表里点「发布」；发错了点「撤回」
+
+几个约定：
+
+- **版本号必须是 `X.Y.Z` 或 `X.Y.Z-rc.N`**：服务端按 `主*1000000 + 次*10000 + 修订*100 + 后缀（rc.N→N，正式版→99）`
+  算 build 号，和 Android 的 `versionCode` 一套规则，所以别用 `0.4`、`v0.4.5.1` 这种写法；
+- **同一平台 + 同一通道 + 同一版本号只能有一条**，要重发先删掉旧的；
+- 客户端下完会校验 `sha256` 和大小，不对就删掉重来；
+- 包放在 `/data/releases`（和 SQLite 同一个卷），**备份 `account-data/` 时包也一起备份**；
+- 三个平台的行为不一样：
+  - **Windows**：下载 `.exe` 后直接拉起 NSIS 安装程序，按提示装完即可（覆盖安装，TCC/权限不受影响）；
+  - **Android**：下载 `.apk` 后拉起系统安装器，第一次要先允许「安装未知来源的应用」；
+  - **macOS**：下载 `.dmg` 后打开它，把 Airhand 拖进「应用程序」——Apple 的机制不允许静默覆盖；
+  - **iOS**：不做（未签名 IPA 必须重签，客户端装不了自己）。
+
+客户端代码位置：桌面 `client/src-tauri/src/update.rs` + `client/src/components/SettingsView.tsx`（更新分区）、
+Android `core/Updates.kt` + `ui/phone/SettingsTab.kt`。更新源地址就是登录页填的那个 account-api 地址。
+
 ## 安全
 
 - 密码只在登录那一次发给服务器，客户端不存

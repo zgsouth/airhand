@@ -23,7 +23,7 @@ export const isDesktop = (s: Session): s is RemoteSession => s.kind === "desktop
 export type View = "home" | "grid" | "settings" | string;
 
 /** 设置页的各部分 */
-export type SettingsSection = "general" | "host" | "server" | "about";
+export type SettingsSection = "general" | "host" | "server" | "updates" | "about";
 
 /**
  * 账号服务（见 lib/account.ts）的状态。没登录时 `user` 是 null，主页上显示登录卡片而不是账号设备。
