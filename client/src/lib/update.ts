@@ -7,6 +7,8 @@
 import { useSyncExternalStore } from "react";
 import { api, type UpdatePolicy, type UpdateRelease } from "./api";
 import { baseUrl } from "./account";
+import { quitApp } from "./actions";
+import { OS } from "./platform";
 
 export type UpdatePhase = "idle" | "checking" | "uptodate" | "available" | "downloading" | "downloaded" | "failed";
 
@@ -134,6 +136,9 @@ export async function installNow(): Promise<void> {
   if (!api.updates || !file) return;
   try {
     await api.updates.install(file);
+    // macOS 不允许覆盖正在运行的 .app：Rust 那边起了个脚本，等我们退出后再替换并重新打开，
+    // 所以这里必须真的退出，不然脚本会一直等（最多等 60 秒）。
+    if (OS === "mac") await quitApp();
   } catch (e) {
     set({ phase: "failed", error: String(e) });
   }

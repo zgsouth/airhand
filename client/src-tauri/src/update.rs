@@ -10,6 +10,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+#[cfg(target_os = "macos")]
+use anyhow::anyhow;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
@@ -190,17 +192,117 @@ fn install(path: &Path) -> Result<()> {
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
-            .arg(path)
-            .spawn()
-            .context("打开 dmg 失败")?;
-        Ok(())
+        install_macos(path)
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = path;
         bail!("这个平台暂不支持自动安装，请手动安装")
     }
+}
+
+/**
+ * macOS 的自动安装：macOS 不允许覆盖正在运行的 .app（Finder 会报「正在使用」），
+ * 系统也不会替你杀掉进程，所以顺序必须是「先退出，再替换，再重新打开」。
+ *
+ * 做法：写一个独立脚本，等本进程退出后挂载 dmg、把 .app 拷回原位、卸载、去掉隔离属性、重新打开。
+ * 拷贝失败（没有写权限）就退化成打开 dmg，让用户手动拖——不静默失败。
+ */
+#[cfg(target_os = "macos")]
+fn install_macos(dmg: &Path) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+
+    let exe = std::env::current_exe().context("找不到自己的路径")?;
+    // .../Airhand.app/Contents/MacOS/airhand → 往上找 .app
+    let app = exe
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|e| e == "app"))
+        .ok_or_else(|| anyhow!("不是从 .app 里运行的，没法自动替换，请手动安装"))?
+        .to_path_buf();
+    let dir = app.parent().ok_or_else(|| anyhow!("找不到 .app 所在的目录"))?.to_path_buf();
+    let target = app.clone();
+    let pid = std::process::id();
+    let log = std::env::temp_dir().join("airhand-update.log");
+    let script_path = std::env::temp_dir().join("airhand-update.sh");
+
+    let script = r#"#!/bin/sh
+exec >>"@LOG@" 2>&1
+echo "===== $(date) 开始更新 ====="
+# 等主程序退出（最多 60 秒）
+i=0
+while kill -0 @PID@ 2>/dev/null; do
+  i=$((i+1))
+  if [ "$i" -gt 120 ]; then echo "等主程序退出超时"; break; fi
+  sleep 0.5
+done
+
+MNT=$(hdiutil attach -nobrowse -readonly "@DMG@" | sed -n 's|.*\(/Volumes/.*\)|\1|p' | tail -1)
+if [ -z "$MNT" ]; then
+  echo "挂载失败，改为手动安装"
+  open "@DMG@"
+  exit 1
+fi
+SRC=$(find "$MNT" -maxdepth 1 -name "*.app" -print -quit)
+if [ -z "$SRC" ]; then
+  echo "dmg 里没有 .app"
+  open "$MNT"
+  exit 1
+fi
+
+NEW="@DIR@/.airhand-new.app"
+OLD="@DIR@/.airhand-old.app"
+rm -rf "$NEW" "$OLD"
+echo "拷贝 $SRC → $NEW"
+if ! ditto "$SRC" "$NEW"; then
+  echo "拷贝失败（可能没有写权限），打开 dmg 让用户手动拖"
+  rm -rf "$NEW"
+  open "$MNT"
+  exit 1
+fi
+hdiutil detach "$MNT" -quiet
+xattr -dr com.apple.quarantine "$NEW" 2>/dev/null
+
+# 原子替换：旧的先挪开，新的再挪进来；失败就还原，绝不出现「旧的删了、新的没进来」
+if mv "@TARGET@" "$OLD" 2>/dev/null; then
+  if mv "$NEW" "@TARGET@"; then
+    echo "替换完成，重新打开"
+    open "@TARGET@"
+    sleep 3
+    rm -rf "$OLD"
+  else
+    echo "换名失败，回滚"
+    mv "$OLD" "@TARGET@"
+    open "@DMG@"
+    exit 1
+  fi
+else
+  echo "旧版本挪不动（权限？），尝试直接覆盖"
+  rm -rf "$NEW"
+  open "@DMG@"
+  exit 1
+fi
+"#
+    .replace("@LOG@", &log.display().to_string())
+    .replace("@PID@", &pid.to_string())
+    .replace("@DMG@", &dmg.display().to_string())
+    .replace("@TARGET@", &target.display().to_string())
+    .replace("@DIR@", &dir.display().to_string());
+
+    std::fs::write(&script_path, script).context("写更新脚本失败")?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755))?;
+    }
+    std::process::Command::new("/bin/sh")
+        .arg(&script_path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        // 独立进程组：主程序退出后脚本继续跑
+        .process_group(0)
+        .spawn()
+        .context("启动更新脚本失败")?;
+    Ok(())
 }
 
 fn updates_dir() -> PathBuf {

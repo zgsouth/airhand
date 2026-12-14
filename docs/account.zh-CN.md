@@ -179,7 +179,10 @@ account-api ── releases 表（platform / channel / version / build / sha256 
 - 三个平台的行为不一样：
   - **Windows**：下载 `.exe` 后直接拉起 NSIS 安装程序，按提示装完即可（覆盖安装，TCC/权限不受影响）；
   - **Android**：下载 `.apk` 后拉起系统安装器，第一次要先允许「安装未知来源的应用」；
-  - **macOS**：下载 `.dmg` 后打开它，把 Airhand 拖进「应用程序」——Apple 的机制不允许静默覆盖；
+  - **macOS**：下载 `.dmg` 后**自动替换**：Airhand 先退出，一个独立脚本挂载 dmg，用 `ditto` 把新的 `.app` 拷到同目录的
+    `.airhand-new.app`，再「旧的重命名 → 新的换名进来」做**原子替换**（失败自动回滚），去掉隔离属性后重新打开。
+    macOS 不允许覆盖正在运行的 app，所以必须先退出；脚本日志在 `$TMPDIR/airhand-update.log`，
+    没有写权限时退化成打开 dmg 让你手动拖；
   - **iOS**：不做（未签名 IPA 必须重签，客户端装不了自己）。
 
 ### 设备备注名

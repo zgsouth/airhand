@@ -249,7 +249,7 @@ export default {
   "update.sourceHint": "版本清单和安装包都在你自己的 account-api 上（/admin 页面里上传和发布），自动检查已关闭，只在这里手动查。",
   "update.mandatory": "强制更新",
   "update.downloaded": "已下载并校验通过，点「更新」继续",
-  "update.installHint": "Windows 会启动安装程序，按提示完成即可；macOS 会打开 dmg，把 Airhand 拖进「应用程序」覆盖。",
+  "update.installHint": "Windows 会启动安装程序，按提示完成即可；macOS 会先退出 Airhand，自动替换后重新打开（替换失败时会打开 dmg 让你手动拖）。",
   "update.problem.network": "连不上 GitHub（{detail}）",
   "update.problem.corrupted": "下载的文件校验不对，没有安装",
   "update.problem.declined": "没有得到允许（需要管理员权限）",
