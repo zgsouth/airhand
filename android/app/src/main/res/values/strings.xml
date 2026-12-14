@@ -257,12 +257,12 @@
     <string name="settings_about">About</string>
     <string name="update_check">Check for updates</string>
     <string name="update_checking">Checking for updates…</string>
-    <string name="update_up_to_date">You're up to date</string>
+    <string name="update_up_to_date">You\'re up to date</string>
     <string name="update_available">Version v%1$s is available</string>
     <string name="update_downloading">Downloading v%1$s… %2$d%%</string>
     <string name="update_downloaded">Downloaded and verified</string>
     <string name="update_failed">Update check failed: %1$s</string>
-    <string name="update_notes">What's new</string>
+    <string name="update_notes">What\'s new</string>
     <string name="update_download">Download</string>
     <string name="update_install">Install</string>
     <string name="update_mandatory">Required</string>
