@@ -53,6 +53,60 @@
   .msg.good { color: var(--good); }
   .hidden { display: none !important; }
   .notes { max-width: 240px; white-space: pre-wrap; color: var(--dim); }
+  /* 设备表格：紧凑 + 备注做成名字后面的小标签 */
+  .table-card { padding: 4px 0 0; }
+  .dev-table { margin-top: 0; }
+  .dev-table th {
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--dim);
+    border-bottom: 1px solid var(--line);
+  }
+  .dev-table td { padding: 10px 14px; font-size: 13px; border-bottom: 1px solid #f1f4f9; }
+  .dev-table tbody tr:nth-child(odd) { background: #fbfcfe; }
+  .dev-table tbody tr:hover { background: #f7faff; }
+  .dev-table tbody tr:last-child td { border-bottom: 0; }
+  .dev-name { font-weight: 500; }
+  .dev-code { font: 12px/1.4 ui-monospace, Consolas, monospace; color: #4c5870; }
+  .dev-time { color: var(--dim); font-size: 12px; }
+  .dev-ops { text-align: right; white-space: nowrap; }
+  .mini-btn {
+    padding: 3px 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    color: #4b5670;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .mini-btn + .mini-btn { margin-left: 6px; }
+  .mini-btn:hover { border-color: #c3cddd; }
+  .mini-btn.danger { color: var(--bad); border-color: #f0d6d2; }
+  .remark-chip {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 8px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #eef3ff;
+    color: var(--brand);
+    font-size: 12px;
+    cursor: text;
+  }
+  .remark-chip.empty {
+    background: transparent;
+    border: 1px dashed #d7deea;
+    color: var(--faint);
+  }
+  .remark-edit {
+    width: 160px;
+    padding: 2px 8px;
+    border: 1px solid var(--brand);
+    border-radius: 999px;
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
   .ellipsis { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 4px 0 18px; }
   .tabs button {
@@ -100,12 +154,12 @@
         </div>
         <button id="devReload">刷新</button>
       </div>
-      <div class="card" style="padding:6px 12px">
-        <table>
-          <thead><tr><th>设备</th><th style="width:190px">备注名</th><th>控制码</th><th>最后登记</th><th style="width:170px">操作</th></tr></thead>
+      <div class="card table-card">
+        <table class="dev-table">
+          <thead><tr><th>设备</th><th style="width:150px">控制码</th><th style="width:120px">最后登记</th><th style="width:150px"></th></tr></thead>
           <tbody id="devRows"></tbody>
         </table>
-        <div class="msg" id="devMsg"></div>
+        <div class="msg" id="devMsg" style="padding:0 14px 12px"></div>
       </div>
       <p class="hint" style="margin-top:10px">列表来自客户端每 45 秒一次的登记，只说明「最近来过」，不代表此刻在线——关掉窗口的被控端照样连得上。</p>
     </section>
@@ -296,67 +350,106 @@ function visibleDevices() {
   );
 }
 
+// ---------- 备注：做成设备名后面的小标签，点一下才变输入框 ----------
+let editingUuid = null;
+
+function remarkChip(d) {
+  const current = d.remark || '';
+  const chip = document.createElement('span');
+  chip.className = 'remark-chip' + (current ? '' : ' empty');
+  chip.textContent = current || '添加备注';
+  chip.title = current ? '点击修改备注' : '点击添加备注';
+
+  if (editingUuid !== d.device_uuid) {
+    chip.addEventListener('click', () => {
+      editingUuid = d.device_uuid;
+      renderDevices();
+    });
+    return chip;
+  }
+
+  // 正在编辑：换成输入框，Enter / 失焦保存，Esc 取消
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'remark-edit';
+  input.value = current;
+  input.maxLength = 40;
+  input.placeholder = '备注名（最多 40 字）';
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    const text = input.value.trim();
+    editingUuid = null;
+    if (!save || text === current) {
+      renderDevices();
+      return;
+    }
+    try {
+      await api('/device/remark', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_uuid: d.device_uuid, remark: text }),
+      });
+      setMsg('devMsg', '备注已保存', 'good');
+      await loadDevices();
+    } catch (e) {
+      setMsg('devMsg', e.message, 'bad');
+      renderDevices();
+    }
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      finish(true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      finish(false);
+    }
+  });
+  input.addEventListener('blur', () => finish(true));
+  queueMicrotask(() => {
+    input.focus();
+    input.select();
+  });
+  return input;
+}
+
 function renderDevices() {
   const tbody = $('devRows');
   const rows = visibleDevices();
   $('devCount').textContent = devices.length ? ` (${devices.length})` : '';
   tbody.innerHTML = '';
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="5" class="empty">${devices.length ? '没有匹配的设备' : '还没有设备登记'}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" class="empty">${devices.length ? '没有匹配的设备' : '还没有设备登记'}</td></tr>`;
     return;
   }
   for (const d of rows) {
     const tr = document.createElement('tr');
-    const name = document.createElement('td');
-    const title = document.createElement('div');
-    title.className = 'ellipsis';
-    title.textContent = d.device_name || '（未命名）';
-    title.title = d.device_name || '';
-    name.append(title);
 
-    const remark = document.createElement('td');
-    const remarkWrap = document.createElement('div');
-    remarkWrap.className = 'row';
-    remarkWrap.style.gap = '6px';
-    const remarkInput = document.createElement('input');
-    remarkInput.type = 'text';
-    remarkInput.value = d.remark || '';
-    remarkInput.placeholder = '可选，起个好认的名字';
-    remarkInput.maxLength = 40;
-    remarkInput.style.maxWidth = '130px';
-    const remarkSave = document.createElement('button');
-    remarkSave.className = 'link';
-    remarkSave.textContent = '保存';
-    remarkSave.onclick = async () => {
-      try {
-        await api('/device/remark', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ device_uuid: d.device_uuid, remark: remarkInput.value.trim() }),
-        });
-        setMsg('devMsg', '备注已保存', 'good');
-        await loadDevices();
-      } catch (e) {
-        setMsg('devMsg', e.message, 'bad');
-      }
-    };
-    remarkWrap.append(remarkInput, remarkSave);
-    remark.append(remarkWrap);
+    const name = document.createElement('td');
+    const nameWrap = document.createElement('span');
+    nameWrap.className = 'dev-name';
+    nameWrap.textContent = d.device_name || '（未命名）';
+    nameWrap.title = d.device_name || '';
+    name.append(nameWrap, remarkChip(d));
 
     const code = document.createElement('td');
     const codeEl = document.createElement('span');
-    codeEl.className = 'code-big';
+    codeEl.className = 'dev-code';
     codeEl.textContent = fmtCode(d.control_code);
     code.append(codeEl);
 
     const seen = document.createElement('td');
+    seen.className = 'dev-time';
     seen.textContent = fmtTime(d.last_seen);
     seen.title = d.last_seen ? new Date(d.last_seen).toLocaleString() : '';
 
     const ops = document.createElement('td');
+    ops.className = 'dev-ops';
     const copy = document.createElement('button');
-    copy.className = 'link';
-    copy.textContent = '复制控制码';
+    copy.className = 'mini-btn';
+    copy.textContent = '复制';
     copy.onclick = async () => {
       try {
         await navigator.clipboard.writeText(String(d.control_code));
@@ -366,7 +459,7 @@ function renderDevices() {
       }
     };
     const del = document.createElement('button');
-    del.className = 'link danger';
+    del.className = 'mini-btn danger';
     del.textContent = '删除';
     del.onclick = async () => {
       if (!confirm(`从账号里删掉「${d.device_name || d.control_code}」？\n那台电脑如果还活着，下一次登记会把它重新写回来。`)) return;
@@ -380,7 +473,7 @@ function renderDevices() {
     };
     ops.append(copy, del);
 
-    tr.append(name, remark, code, seen, ops);
+    tr.append(name, code, seen, ops);
     tbody.append(tr);
   }
 }
