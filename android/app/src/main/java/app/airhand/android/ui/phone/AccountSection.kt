@@ -54,7 +54,6 @@ import app.airhand.android.core.AccountException
 import app.airhand.android.core.AccountManager
 import app.airhand.android.core.Code
 import app.airhand.android.data.pinFirst
-import app.airhand.android.ui.ConfirmDialog
 import app.airhand.android.ui.SectionTitle
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -76,7 +75,6 @@ fun AccountSection(
     val state by AccountManager.state.collectAsState()
     val pinned by app.pinned.flow.collectAsState()
     val scope = rememberCoroutineScope()
-    var pendingDelete by remember { mutableStateOf<AccountDevice?>(null) }
 
     SectionTitle(stringResource(R.string.account_devices), modifier)
     if (!state.signedIn) {
@@ -147,24 +145,8 @@ fun AccountSection(
                     }
                 },
                 onTogglePin = { app.pinned.toggle(d.uuid) },
-                onDelete = { pendingDelete = d },
             )
         }
-    }
-
-    pendingDelete?.let { d ->
-        val name = d.name.ifBlank { Code.format(d.code) }
-        ConfirmDialog(
-            title = stringResource(R.string.account_delete_title),
-            text = name,
-            confirm = stringResource(R.string.account_delete_confirm),
-            destructive = true,
-            onDismiss = { pendingDelete = null },
-            onConfirm = {
-                pendingDelete = null
-                scope.launch { AccountManager.delete(d) }
-            },
-        )
     }
 }
 
@@ -245,16 +227,18 @@ private fun AccountDeviceCard(
     busy: Boolean,
     onConnect: () -> Unit,
     onTogglePin: () -> Unit,
-    onDelete: () -> Unit,
 ) {
     val density = LocalDensity.current
-    // 两个按钮加起来的宽度，滑到底就露出这么多
-    val maxOffset = with(density) { 152.dp.toPx() }
+    // 只剩「置顶」一个按钮，滑到底就露出这么多
+    val maxOffset = with(density) { 76.dp.toPx() }
     var offset by remember(d.uuid) { mutableFloatStateOf(0f) }
-    val title = d.name.trim().ifBlank { Code.format(d.code) }
+    // 有备注：主标题是备注名，设备名降到副标题；没备注：主标题设备名，副标题控制码
+    val remark = d.remark.trim()
+    val title = (remark.ifBlank { d.name.trim() }).ifBlank { Code.format(d.code) }
+    val sub = if (remark.isNotBlank()) d.name.trim().ifBlank { Code.format(d.code) } else Code.format(d.code)
 
     Box(Modifier.fillMaxWidth()) {
-        // 滑开后露出来的两个操作
+        // 滑开后露出来的操作：只有置顶（删除设备只在 web 管理端做）
         Row(
             modifier = Modifier
                 .matchParentSize()
@@ -273,20 +257,6 @@ private fun AccountDeviceCard(
                 Text(
                     stringResource(if (pinned) R.string.account_unpin else R.string.account_pin),
                     style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
-            }
-            TextButton(
-                onClick = {
-                    offset = 0f
-                    onDelete()
-                },
-                modifier = Modifier.width(76.dp),
-            ) {
-                Text(
-                    stringResource(R.string.account_delete_short),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.error,
                     maxLines = 1,
                 )
             }
@@ -329,7 +299,7 @@ private fun AccountDeviceCard(
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                     Text(
-                        Code.format(d.code),
+                        sub,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

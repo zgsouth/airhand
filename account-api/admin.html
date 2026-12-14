@@ -102,7 +102,7 @@
       </div>
       <div class="card" style="padding:6px 12px">
         <table>
-          <thead><tr><th>设备</th><th>控制码</th><th>最后登记</th><th style="width:170px">操作</th></tr></thead>
+          <thead><tr><th>设备</th><th style="width:190px">备注名</th><th>控制码</th><th>最后登记</th><th style="width:170px">操作</th></tr></thead>
           <tbody id="devRows"></tbody>
         </table>
         <div class="msg" id="devMsg"></div>
@@ -302,7 +302,7 @@ function renderDevices() {
   $('devCount').textContent = devices.length ? ` (${devices.length})` : '';
   tbody.innerHTML = '';
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="4" class="empty">${devices.length ? '没有匹配的设备' : '还没有设备登记'}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="empty">${devices.length ? '没有匹配的设备' : '还没有设备登记'}</td></tr>`;
     return;
   }
   for (const d of rows) {
@@ -313,6 +313,35 @@ function renderDevices() {
     title.textContent = d.device_name || '（未命名）';
     title.title = d.device_name || '';
     name.append(title);
+
+    const remark = document.createElement('td');
+    const remarkWrap = document.createElement('div');
+    remarkWrap.className = 'row';
+    remarkWrap.style.gap = '6px';
+    const remarkInput = document.createElement('input');
+    remarkInput.type = 'text';
+    remarkInput.value = d.remark || '';
+    remarkInput.placeholder = '可选，起个好认的名字';
+    remarkInput.maxLength = 40;
+    remarkInput.style.maxWidth = '130px';
+    const remarkSave = document.createElement('button');
+    remarkSave.className = 'link';
+    remarkSave.textContent = '保存';
+    remarkSave.onclick = async () => {
+      try {
+        await api('/device/remark', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ device_uuid: d.device_uuid, remark: remarkInput.value.trim() }),
+        });
+        setMsg('devMsg', '备注已保存', 'good');
+        await loadDevices();
+      } catch (e) {
+        setMsg('devMsg', e.message, 'bad');
+      }
+    };
+    remarkWrap.append(remarkInput, remarkSave);
+    remark.append(remarkWrap);
 
     const code = document.createElement('td');
     const codeEl = document.createElement('span');
@@ -351,7 +380,7 @@ function renderDevices() {
     };
     ops.append(copy, del);
 
-    tr.append(name, code, seen, ops);
+    tr.append(name, remark, code, seen, ops);
     tbody.append(tr);
   }
 }

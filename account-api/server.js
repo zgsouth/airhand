@@ -39,6 +39,13 @@ db.exec(`
 `);
 db.exec('CREATE INDEX IF NOT EXISTS devices_control_code ON devices (control_code)');
 
+// 备注名（管理台里给设备起个更好认的名字）：老库没有这一列，加一次；已经有了会报错，忽略即可
+try {
+  db.exec("ALTER TABLE devices ADD COLUMN remark TEXT NOT NULL DEFAULT ''");
+} catch {
+  /* already exists */
+}
+
 // ---------- 去重 ----------
 // device_uuid 是客户端自己生成的（桌面端放在 localStorage，iOS 放在 account.json）：重装、
 // 清了应用数据，同一台机器就会带着新的 uuid 再登记一次，列表里于是出现好几条同一个控制码，
@@ -227,13 +234,14 @@ app.post('/device/heartbeat', authMiddleware, (req, res) => {
 // 可被控端还在跑、照样连得上）。连不上就等对方上线，这件事中转服务器自己会处理。
 app.get('/device/list', authMiddleware, (req, res) => {
   const rows = db.prepare(`
-    SELECT device_uuid, device_name, control_code, last_seen FROM devices ORDER BY device_name
+    SELECT device_uuid, device_name, control_code, last_seen, remark FROM devices ORDER BY device_name
   `).all();
   res.json(rows.map((r) => ({
     device_uuid: r.device_uuid,
     device_name: r.device_name,
     control_code: r.control_code,
     last_seen: r.last_seen,
+    remark: r.remark || '',
   })));
 });
 
@@ -249,6 +257,17 @@ app.get('/device/credential', authMiddleware, (req, res) => {
     console.error('[credential] decrypt failed for', device_uuid);
     res.status(500).json({ error: 'credential decrypt failed' });
   }
+});
+
+// 备注名：管理台里给设备起个好认的名字，客户端列表会优先显示它
+app.put('/device/remark', authMiddleware, (req, res) => {
+  const { device_uuid, remark } = req.body || {};
+  if (!device_uuid) return res.status(400).json({ error: 'device_uuid required' });
+  const text = String(remark ?? '').trim().slice(0, 40);
+  const info = db.prepare('UPDATE devices SET remark = ? WHERE device_uuid = ?').run(text, device_uuid);
+  if (info.changes === 0) return res.status(404).json({ error: 'device not found' });
+  console.log('[device] remark', device_uuid, text || '(清空)');
+  res.json({ ok: true, remark: text });
 });
 
 // 设备删除（方便客户端解绑/清理脏数据，可选）

@@ -9,6 +9,8 @@ struct AccountDevice: Equatable, Identifiable {
     var code: String
     /// 最后一次登记（Unix 毫秒）。不拿它算"在线"：只有 App 活着时才更新得动
     var lastSeen: Double
+    /// 管理台里起的备注名，空表示没起：有备注时列表主标题用它，设备名降到副标题
+    var remark: String = ""
 
     var id: String { uuid }
 }
@@ -68,7 +70,8 @@ enum AccountAPI {
                 uuid: o.str("device_uuid") ?? "",
                 name: o.str("device_name") ?? "",
                 code: o.str("control_code") ?? "",
-                lastSeen: o.dbl("last_seen") ?? 0
+                lastSeen: o.dbl("last_seen") ?? 0,
+                remark: o.str("remark") ?? ""
             )
         }
         .filter { !$0.uuid.isEmpty }

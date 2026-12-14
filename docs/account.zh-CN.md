@@ -144,8 +144,8 @@ account-api ── releases 表（platform / channel / version / build / sha256 
 
 - **一个登录入口**，用户名 / 密码就是 account-api 的 `AUTH_USERNAME` / `AUTH_PASSWORD`（在 docker-compose 里配）；
 - 登录后顶部两个标签页：
-  - **设备管理**：同账号登记过的设备（名字、控制码、最后登记时间），可以复制控制码、删除记录（那台电脑还活着的话，
-    下一次 45 秒心跳会把它重新登记回来）；
+  - **设备管理**：同账号登记过的设备（名字、备注名、控制码、最后登记时间），可以改备注名、复制控制码、删除记录
+    （那台电脑还活着的话，下一次 45 秒心跳会把它重新登记回来）；
   - **发布管理**：上传安装包 → 填版本和说明 → 发布 / 撤回 / 删除。
 
 发布一个版本：
@@ -181,6 +181,15 @@ account-api ── releases 表（platform / channel / version / build / sha256 
   - **Android**：下载 `.apk` 后拉起系统安装器，第一次要先允许「安装未知来源的应用」；
   - **macOS**：下载 `.dmg` 后打开它，把 Airhand 拖进「应用程序」——Apple 的机制不允许静默覆盖；
   - **iOS**：不做（未签名 IPA 必须重签，客户端装不了自己）。
+
+### 设备备注名
+
+管理台「设备管理」里每台设备可以填一个备注名（最多 40 字）。客户端列表的显示规则：
+
+- 有备注：主标题是**备注名**，设备名用副标题（小字）显示；
+- 没备注：主标题就是设备名，副标题显示控制码。
+
+备注名只存在 account-api 的 `devices.remark` 里，不影响控制码、配对码，也不影响设备去重（去重只看控制码和「名字+配对码」）。
 
 客户端代码位置：桌面 `client/src-tauri/src/update.rs` + `client/src/components/SettingsView.tsx`（更新分区）、
 Android `core/Updates.kt` + `ui/phone/SettingsTab.kt`。更新源地址就是登录页填的那个 account-api 地址。

@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { BUILTIN_BASE, baseUrl, type AccountDevice } from "../lib/account";
 import {
   connectAccountDevice,
-  deleteAccountDevice,
   refreshAccountDevices,
   signIn,
   signOut,
@@ -23,23 +22,35 @@ export function AccountPanel() {
   const acc = useStore((s) => s.account);
   return (
     <section className="devices">
-      <div className="section-head">
-        <h2 className="section-title">{t("account.devices")}</h2>
-        {acc.user && (
-          <div className="section-tools">
-            <span className="account-user" title={acc.base}>
+      <div className="devices-head">
+        <div className="devices-heading">
+          <h2 className="section-title">{t("account.devices")}</h2>
+          {acc.user && (
+            <span className="account-chip" title={acc.base || acc.user}>
               {acc.user}
             </span>
+          )}
+        </div>
+        {acc.user && (
+          <div className="devices-tools">
             <button
               type="button"
-              className="text-btn"
+              className="icon-btn"
+              title={t("account.refresh")}
+              aria-label={t("account.refresh")}
               disabled={acc.busy}
               onClick={() => void refreshAccountDevices()}
             >
-              <IconRefresh size={13} /> {t("account.refresh")}
+              <IconRefresh size={15} />
             </button>
-            <button type="button" className="text-btn" onClick={() => signOut()}>
-              <IconLogOut size={13} /> {t("account.logout")}
+            <button
+              type="button"
+              className="icon-btn"
+              title={t("account.logout")}
+              aria-label={t("account.logout")}
+              onClick={() => signOut()}
+            >
+              <IconLogOut size={15} />
             </button>
           </div>
         )}
@@ -103,9 +114,8 @@ function SignInCard() {
 
 function DeviceList({ acc }: { acc: AccountState }) {
   const t = useT();
-  // 右键菜单（位置 + 是哪台）和删除确认框
+  // 右键菜单（位置 + 是哪台）：只有「置顶 / 取消置顶」，删除只在 web 管理端做
   const [menu, setMenu] = useState<{ x: number; y: number; d: AccountDevice } | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<AccountDevice | null>(null);
 
   if (acc.busy && !acc.loaded) return <p className="devices-empty">{t("account.loading")}</p>;
 
@@ -148,22 +158,6 @@ function DeviceList({ acc }: { acc: AccountState }) {
             togglePinned(menu.d);
             setMenu(null);
           }}
-          onDelete={() => {
-            setPendingDelete(menu.d);
-            setMenu(null);
-          }}
-        />
-      )}
-
-      {pendingDelete && (
-        <ConfirmDelete
-          device={pendingDelete}
-          onCancel={() => setPendingDelete(null)}
-          onConfirm={() => {
-            const d = pendingDelete;
-            setPendingDelete(null);
-            void deleteAccountDevice(d);
-          }}
         />
       )}
     </>
@@ -182,13 +176,17 @@ function DeviceRow({
   onMenu: (x: number, y: number) => void;
 }) {
   const t = useT();
-  const title = d.device_name?.trim() || fmtCode(d.control_code);
+  const remark = d.remark?.trim() ?? "";
+  const name = d.device_name?.trim() || "";
+  // 有备注：主标题是备注名，设备名降到副标题；没备注：主标题是设备名，副标题是控制码
+  const title = remark || name || fmtCode(d.control_code);
+  const sub = remark ? (name || fmtCode(d.control_code)) : fmtCode(d.control_code);
   return (
     <div
       role="button"
       tabIndex={0}
       className={`device-item ${disabled ? "disabled" : ""} ${pinned ? "pinned" : ""}`}
-      title={[title, fmtCode(d.control_code)].filter(Boolean).join(" · ")}
+      title={[title, sub].filter(Boolean).join(" · ")}
       onClick={() => !disabled && void connectAccountDevice(d)}
       onKeyDown={(e) => e.key === "Enter" && !disabled && void connectAccountDevice(d)}
       onContextMenu={(e) => {
@@ -200,31 +198,29 @@ function DeviceRow({
       <span className="avatar">{title.slice(0, 1).toUpperCase()}</span>
       <span className="device-meta">
         <span className="device-name">{title}</span>
-        <span className="device-sub">{fmtCode(d.control_code)}</span>
+        <span className="device-sub">{sub}</span>
       </span>
       {pinned && <span className="device-pin">{t("account.pinnedTag")}</span>}
       <span className="device-actions">
-        <IconMonitor size={14} />
+        <IconMonitor size={15} />
       </span>
     </div>
   );
 }
 
-/** 右键菜单：置顶 / 取消置顶、删除。点别处、按 Esc、滚轮都关掉 */
+/** 右键菜单：置顶 / 取消置顶（删除设备只在 web 管理端做）。点别处、按 Esc 都关掉 */
 function ContextMenu({
   x,
   y,
   pinned,
   onClose,
   onPin,
-  onDelete,
 }: {
   x: number;
   y: number;
   pinned: boolean;
   onClose: () => void;
   onPin: () => void;
-  onDelete: () => void;
 }) {
   const t = useT();
   useEffect(() => {
@@ -248,44 +244,6 @@ function ContextMenu({
         <button type="button" role="menuitem" onClick={onPin}>
           {pinned ? t("account.unpin") : t("account.pin")}
         </button>
-        <button type="button" role="menuitem" className="danger" onClick={onDelete}>
-          {t("account.delete")}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** 删除前的确认（和右键菜单分开，菜单一关就不可撤销地删太容易误触） */
-function ConfirmDelete({
-  device,
-  onCancel,
-  onConfirm,
-}: {
-  device: AccountDevice;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const t = useT();
-  const name = device.device_name?.trim() || fmtCode(device.control_code);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
-  return (
-    <div className="ctx-overlay" onClick={onCancel}>
-      <div className="confirm-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <h3>{t("account.deleteTitle")}</h3>
-        <p>{name}</p>
-        <div className="confirm-actions">
-          <button type="button" className="text-btn" onClick={onCancel}>
-            {t("confirm.cancel")}
-          </button>
-          <button type="button" className="danger-btn" onClick={onConfirm}>
-            {t("account.deleteConfirm")}
-          </button>
-        </div>
       </div>
     </div>
   );

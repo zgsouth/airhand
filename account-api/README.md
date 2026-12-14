@@ -27,6 +27,7 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | POST | `/device/heartbeat` | Bearer | `{device_uuid}`，更新 last_seen |
 | GET | `/device/list` | Bearer | 设备列表（uuid / 名字 / 控制码 / last_seen），不含配对码、不含在线状态 |
 | GET | `/device/credential?device_uuid=` | Bearer | 按需返回明文 `pairing_code` |
+| PUT | `/device/remark` | Bearer | `{device_uuid, remark}`：给设备起备注名（最多 40 字，空字符串 = 清空） |
 | DELETE | `/device?device_uuid=` | Bearer | 删除设备（可选，清理脏数据用） |
 | GET | `/healthz` | 否 | 健康检查，返回 `{ok,version}` |
 | GET | `/release/latest?platform=&channel=&current=` | 否 | 有没有新版：返回那条发布（含 `version/size/sha256/notes/path`），已是最新返回 204 |

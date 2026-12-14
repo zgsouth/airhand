@@ -225,19 +225,28 @@ private struct AccountDeviceRow: View {
 
     /// 左滑露出「置顶 / 删除」，点删除再确认一次（不用 List：这个页面是 ScrollView 里的卡片）
     @State private var offset: CGFloat = 0
-    @State private var confirmingDelete = false
 
     /// 单个操作按钮的宽度，滑到底露出两个
     private let actionWidth: CGFloat = 76
-    private var maxOffset: CGFloat { actionWidth * 2 }
+    // 只剩「置顶」一个操作
+    private var maxOffset: CGFloat { actionWidth }
     private let corner: CGFloat = 18
 
-    private var name: String { device.name.isEmpty ? Code.format(device.code) : device.name }
+    /// 有备注：主标题用备注名，设备名降到副标题；没备注：主标题设备名，副标题控制码
+    private var remark: String { device.remark.trimmingCharacters(in: .whitespaces) }
+    private var name: String {
+        if !remark.isEmpty { return remark }
+        return device.name.isEmpty ? Code.format(device.code) : device.name
+    }
+    private var sub: String {
+        if !remark.isEmpty { return device.name.isEmpty ? Code.format(device.code) : device.name }
+        return Code.format(device.code)
+    }
     private var pinned: Bool { app.account.isPinned(device) }
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            // 滑开后露出来的两个操作
+            // 滑开后露出来的操作：只有置顶（删除设备只在 web 管理端做）
             HStack(spacing: 0) {
                 Button {
                     withAnimation(.snappy(duration: 0.2)) { offset = 0 }
@@ -249,18 +258,6 @@ private struct AccountDeviceRow: View {
                         .frame(width: actionWidth)
                         .frame(maxHeight: .infinity)
                         .background(Theme.card)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    confirmingDelete = true
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: actionWidth)
-                        .frame(maxHeight: .infinity)
-                        .background(Theme.bad)
                 }
                 .buttonStyle(.plain)
             }
@@ -285,19 +282,6 @@ private struct AccountDeviceRow: View {
                 )
         }
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .confirmationDialog(
-            L.t("account_delete_title"),
-            isPresented: $confirmingDelete,
-            titleVisibility: .visible
-        ) {
-            Button(L.t("delete"), role: .destructive) {
-                offset = 0
-                Task { await app.account.delete(device) }
-            }
-            Button(L.t("cancel"), role: .cancel) {}
-        } message: {
-            Text(name)
-        }
     }
 
     private var row: some View {
@@ -309,7 +293,7 @@ private struct AccountDeviceRow: View {
                 if waiting {
                     Text(L.t("device_waiting")).font(.caption).foregroundStyle(Theme.warn)
                 } else {
-                    Text(Code.format(device.code))
+                    Text(sub)
                         .font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
                 }
             }

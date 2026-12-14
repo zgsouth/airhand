@@ -18,6 +18,8 @@ data class AccountDevice(
     val code: String,
     /** 最后一次登记（Unix 毫秒） */
     val lastSeen: Long,
+    /** 管理台里起的备注名，空表示没起：有备注时列表主标题用它，设备名降到副标题 */
+    val remark: String = "",
 )
 
 /** 账号服务的错误：`kind` 决定界面怎么提示 */
@@ -49,6 +51,7 @@ object AccountApi {
                     name = o.optString("device_name"),
                     code = o.optString("control_code"),
                     lastSeen = o.optLong("last_seen"),
+                    remark = o.optString("remark"),
                 )
             }.getOrNull()
         }.filter { it.uuid.isNotBlank() }
