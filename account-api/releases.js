@@ -85,6 +85,7 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
     CREATE TABLE IF NOT EXISTS release_policy (
       platform       TEXT PRIMARY KEY,
       auto_check     INTEGER NOT NULL DEFAULT 1,
+      -- 老字段：现在只在启动时检查，已经不用了，留着不删表
       interval_hours INTEGER NOT NULL DEFAULT 6,
       min_version    TEXT NOT NULL DEFAULT '',
       updated_at     INTEGER NOT NULL DEFAULT 0
@@ -150,12 +151,9 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
   // 永远返回 200（release 为 null 表示已是最新），省得客户端区分 204。
   const policyOf = (platform) => {
     const row = db.prepare('SELECT * FROM release_policy WHERE platform = ?').get(platform);
-    if (!row) return { auto_check: true, interval_hours: 6, min_version: '' };
-    return {
-      auto_check: !!row.auto_check,
-      interval_hours: row.interval_hours,
-      min_version: row.min_version || '',
-    };
+    if (!row) return { auto_check: true, min_version: '' };
+    // 只在启动时检查，所以没有「间隔」这一项
+    return { auto_check: !!row.auto_check, min_version: row.min_version || '' };
   };
 
   app.get('/release/check', (req, res) => {
@@ -243,7 +241,6 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
     res.json(rows.map((r) => ({
       platform: r.platform,
       auto_check: !!r.auto_check,
-      interval_hours: r.interval_hours,
       min_version: r.min_version || '',
       updated_at: r.updated_at,
     })));
@@ -254,25 +251,20 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
     if (!PLATFORMS.includes(platform)) return res.status(400).json({ error: 'platform 不合法' });
     const body = req.body || {};
     const auto = body.auto_check === undefined ? true : !!body.auto_check;
-    const hours = Number(body.interval_hours ?? 6);
-    if (!Number.isInteger(hours) || hours < 1 || hours > 168) {
-      return res.status(400).json({ error: 'interval_hours 必须是 1..168 的整数' });
-    }
     const minVersion = String(body.min_version || '').trim().replace(/^v/i, '');
     if (minVersion && buildNumber(minVersion) === null) {
       return res.status(400).json({ error: 'min_version 必须留空或写成 X.Y.Z / X.Y.Z-rc.N' });
     }
     db.prepare(`
-      INSERT INTO release_policy (platform, auto_check, interval_hours, min_version, updated_at)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO release_policy (platform, auto_check, min_version, updated_at)
+      VALUES (?, ?, ?, ?)
       ON CONFLICT(platform) DO UPDATE SET
         auto_check = excluded.auto_check,
-        interval_hours = excluded.interval_hours,
         min_version = excluded.min_version,
         updated_at = excluded.updated_at
-    `).run(platform, auto ? 1 : 0, hours, minVersion, Date.now());
-    console.log('[release] 策略', platform, auto ? '自动检查' : '手动', `${hours}h`, minVersion || '无最低版本');
-    res.json({ platform, auto_check: auto, interval_hours: hours, min_version: minVersion });
+    `).run(platform, auto ? 1 : 0, minVersion, Date.now());
+    console.log('[release] 策略', platform, auto ? '启动时自动检查' : '仅手动', minVersion || '无最低版本');
+    res.json({ platform, auto_check: auto, min_version: minVersion });
   });
 
   // ---------- 管理：上传 ----------

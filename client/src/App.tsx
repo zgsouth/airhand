@@ -13,7 +13,7 @@ import { api } from "./lib/api";
 import { supportedDecoders } from "./lib/codec";
 import { setLang, useLang } from "./lib/i18n";
 import { markPlatform } from "./lib/platform";
-import { startAutoCheck } from "./lib/update";
+import { checkOnStartup } from "./lib/update";
 import { isDesktop, store, useStore } from "./lib/store";
 
 markPlatform();
@@ -134,9 +134,9 @@ function Main() {
     wasImmersive.current = immersive;
   }, [immersive]);
 
-  // 自建更新：启动后查一次（策略和强制都在里面），之后按后台配的间隔复查
+  // 自建更新：只在启动时查一次（策略和强制都在这一次的结果里），运行期间不再复查
   useEffect(() => {
-    startAutoCheck();
+    checkOnStartup();
   }, []);
 
   const active = sessions.find((s) => s.id === view);

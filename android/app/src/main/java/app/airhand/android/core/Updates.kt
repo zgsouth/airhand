@@ -22,8 +22,8 @@ import java.security.MessageDigest
  * 只在「设置 → 关于 → 检查更新」里手动触发，没有后台自动检查。
  */
 object Updates {
-    /** 后台配的策略（管理台「更新策略」） */
-    data class Policy(val autoCheck: Boolean, val intervalHours: Int, val minVersion: String)
+    /** 后台配的策略（管理台「更新策略」）：只在启动时检查，所以没有「间隔」 */
+    data class Policy(val autoCheck: Boolean, val minVersion: String)
 
     /** 一次检查的结果：策略 + 是否强制 + 有没有新版 */
     data class CheckResult(val policy: Policy, val force: Boolean, val release: Release?)
@@ -65,7 +65,6 @@ object Updates {
             val p = o.optJSONObject("policy")
             val policy = Policy(
                 autoCheck = p?.optBoolean("auto_check", true) ?: true,
-                intervalHours = p?.optInt("interval_hours", 6) ?: 6,
                 minVersion = p?.optString("min_version").orEmpty(),
             )
             val r = o.optJSONObject("release")
@@ -91,7 +90,7 @@ object Updates {
         }
     }
 
-    // ---- 本地记的两件事：忽略过的版本、上次检查时间 ----
+    // ---- 本地记的：忽略过的版本 ----
 
     private fun prefs(context: Context) = context.getSharedPreferences("airhand.updates", Context.MODE_PRIVATE)
 
@@ -104,12 +103,6 @@ object Updates {
         }.apply()
     }
 
-    /** 上次自动检查的时间（毫秒），用来按后台配的间隔限流 */
-    fun lastCheckAt(context: Context): Long = prefs(context).getLong("checkedAt", 0L)
-
-    fun setLastCheckAt(context: Context, at: Long) {
-        prefs(context).edit().putLong("checkedAt", at).apply()
-    }
 
     /**
      * 下载安装包到缓存目录，边下边算 sha256，下完校验。返回本地文件。

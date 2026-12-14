@@ -165,12 +165,12 @@
           这里配的是每个平台「客户端怎么检查更新」。改完点右边的保存，客户端下次启动就按新策略走。
         </p>
         <table>
-          <thead><tr><th style="width:120px">平台</th><th style="width:150px">自动检查</th><th style="width:170px">检查间隔（小时）</th><th>最低可用版本</th><th style="width:90px">操作</th></tr></thead>
+          <thead><tr><th style="width:120px">平台</th><th style="width:170px">启动时自动检查</th><th>最低可用版本</th><th style="width:90px">操作</th></tr></thead>
           <tbody id="policyRows"></tbody>
         </table>
         <div class="msg" id="policyMsg"></div>
         <p class="hint" style="margin-top:14px">
-          <b>自动检查</b>：开着的话，客户端启动后自己查一次（最多每 N 小时一次），发现新版只在设置上亮个点，装不装由用户决定；关掉就只能手动点「检查更新」。<br />
+          <b>自动检查</b>：开着的话，客户端<b>每次启动查一次</b>（运行期间不再定时查），发现新版弹一次窗，可以「稍后」或「忽略此版本」；关掉就只能手动点「检查更新」。<br />
           <b>最低可用版本</b>：低于这个版本的客户端会被<b>完全挡住</b>，只能「立即更新」或「退出」。留空表示不强制。填 <code>0.4.5</code> 这种写法，只影响当前平台。
         </p>
       </div>
@@ -469,7 +469,7 @@ function renderPolicy() {
   const tbody = $('policyRows');
   tbody.innerHTML = '';
   if (!policies.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty">读不到策略</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="4" class="empty">读不到策略</td></tr>';
     return;
   }
   for (const p of policies) {
@@ -488,13 +488,6 @@ function renderPolicy() {
     autoLabel.append(autoInput, document.createTextNode('启动时自动查'));
     auto.append(autoLabel);
 
-    const hours = document.createElement('td');
-    const hoursInput = document.createElement('input');
-    hoursInput.type = 'text';
-    hoursInput.value = String(p.interval_hours);
-    hoursInput.style.maxWidth = '90px';
-    hours.append(hoursInput);
-
     const min = document.createElement('td');
     const minInput = document.createElement('input');
     minInput.type = 'text';
@@ -508,17 +501,12 @@ function renderPolicy() {
     save.className = 'link';
     save.textContent = '保存';
     save.onclick = async () => {
-      const interval = Number(hoursInput.value.trim());
-      if (!Number.isInteger(interval) || interval < 1 || interval > 168) {
-        return setMsg('policyMsg', '检查间隔要是 1~168 的整数', 'bad');
-      }
       try {
         await api('/admin/policy/' + p.platform, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             auto_check: autoInput.checked,
-            interval_hours: interval,
             min_version: minInput.value.trim(),
           }),
         });
@@ -530,7 +518,7 @@ function renderPolicy() {
     };
     ops.append(save);
 
-    tr.append(name, auto, hours, min, ops);
+    tr.append(name, auto, min, ops);
     tbody.append(tr);
   }
 }

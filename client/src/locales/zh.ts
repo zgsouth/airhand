@@ -241,8 +241,6 @@ export default {
   "update.autoOn": "启动时自动检查",
   "update.on": "开",
   "update.autoOff": "关闭（只能手动检查）",
-  "update.interval": "检查间隔",
-  "update.intervalValue": "每 {hours} 小时",
   "update.minVersion": "最低可用版本",
   "update.policyNote": "这些由后台（管理台 → 更新策略）决定，客户端只照着执行。",
   "update.current": "当前版本",

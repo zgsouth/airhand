@@ -965,11 +965,6 @@ function UpdatesPage() {
         <Row title={t("update.autoOn")}>
           <span className="row-value">{u.policy ? (u.policy.auto_check ? t("update.on") : t("update.autoOff")) : "—"}</span>
         </Row>
-        <Row title={t("update.interval")}>
-          <span className="row-value">
-            {u.policy ? t("update.intervalValue", { hours: String(u.policy.interval_hours) }) : "—"}
-          </span>
-        </Row>
         <Row title={t("update.minVersion")}>
           <span className="row-value">{u.policy?.min_version ? `v${u.policy.min_version}` : t("update.none")}</span>
         </Row>

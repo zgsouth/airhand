@@ -681,10 +681,8 @@ export interface UpdateRelease {
 
 /** 后台配的更新策略（管理台「更新策略」） */
 export interface UpdatePolicy {
-  /** 启动时自动检查 */
+  /** 启动时自动检查（只在启动时查一次） */
   auto_check: boolean;
-  /** 自动检查间隔（小时） */
-  interval_hours: number;
   /** 最低可用版本，低于它必须更新；空字符串表示不强制 */
   min_version: string;
 }

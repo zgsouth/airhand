@@ -55,7 +55,6 @@ fun UpdatePrompts() {
         val b = base()
         if (b.isBlank()) return@LaunchedEffect
         val r = runCatching { Updates.check(b, BuildConfig.VERSION_NAME) }.getOrNull() ?: return@LaunchedEffect
-        Updates.setLastCheckAt(ctx, System.currentTimeMillis())
         // 后台关了自动检查时只有「强制」才主动打扰
         if (r.force || (r.policy.autoCheck && r.release != null)) result = r
     }

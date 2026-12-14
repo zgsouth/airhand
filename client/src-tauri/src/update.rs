@@ -43,8 +43,6 @@ struct Progress {
 pub struct Policy {
     /// 启动时自动检查（关掉就只能手动点）
     pub auto_check: bool,
-    /// 自动检查的间隔（小时）
-    pub interval_hours: u32,
     /// 最低可用版本：低于它必须更新，留空表示不强制
     #[serde(default)]
     pub min_version: String,

@@ -1,9 +1,9 @@
 // 自建更新的前端状态（只有桌面版）：一次检查拿回「策略 + 有没有新版 + 是否强制」。
 //
 // 策略在后台配（account-api 管理台「更新策略」）：
-//   * auto_check：启动后自动查一次，有新版只在设置图标上亮个点，装不装用户决定；
-//   * interval_hours：运行期间每隔这么久再查一次；
+//   * auto_check：启动时自动查一次，有新版弹窗（可稍后 / 忽略此版本）；
 //   * min_version：低于它的客户端被完全挡住（见 ForceUpdateGate），只能更新或退出。
+// 检查**只在启动时做一次**：运行期间不再定时查，也没有「间隔」这一项。
 import { useSyncExternalStore } from "react";
 import { api, type UpdatePolicy, type UpdateRelease } from "./api";
 import { baseUrl } from "./account";
@@ -139,38 +139,19 @@ export async function installNow(): Promise<void> {
   }
 }
 
-let timer: number | null = null;
 let started = false;
 
 /**
- * 启动时调用一次：先查一次（策略和强制都在里面），之后按后台配的间隔复查。
- * 只查，不下载、不安装。
+ * 启动时调用一次：等界面画出来、账号地址读出来，查一次。
+ * 策略（要不要提示）和强制都在这一次的结果里；之后不再复查。
  */
-export function startAutoCheck(): void {
+export function checkOnStartup(): void {
   if (started || !api.updates) return;
   started = true;
-  // 等界面先画出来、账号地址读出来，再发请求
   globalThis.setTimeout(() => void checkNow(), 6000);
-  const arm = () => {
-    if (timer !== null) globalThis.clearInterval(timer);
-    const hours = snapshot.policy?.interval_hours ?? 6;
-    const ms = Math.min(Math.max(hours, 1), 168) * 3600 * 1000;
-    timer = globalThis.setInterval(() => {
-      if (snapshot.policy?.auto_check === false) return;
-      void checkNow();
-    }, ms) as unknown as number;
-  };
-  arm();
-  // 策略是第一次查完才知道的，拿到之后按真实间隔重排
-  const un = subscribe(() => {
-    if (snapshot.policy) {
-      arm();
-      un();
-    }
-  });
 }
 
-/** 关掉「发现新版本」的弹窗（稍后再说）：下次启动/下次检查还会弹 */
+/** 关掉「发现新版本」的弹窗（稍后再说）：下次启动还会弹 */
 export function dismissPrompt(): void {
   set({ prompt: false });
 }
@@ -186,7 +167,7 @@ export function ignoreThisVersion(): void {
   set({ ignored: version, prompt: false });
 }
 
-/** 取消忽略：下次检查（或下次启动）又会提示这个版本 */
+/** 取消忽略：下次启动又会提示这个版本 */
 export function clearIgnored(): void {
   writeIgnored(null);
   set({ ignored: null });

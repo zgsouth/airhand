@@ -30,11 +30,11 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | DELETE | `/device?device_uuid=` | Bearer | 删除设备（可选，清理脏数据用） |
 | GET | `/healthz` | 否 | 健康检查，返回 `{ok,version}` |
 | GET | `/release/latest?platform=&channel=&current=` | 否 | 有没有新版：返回那条发布（含 `version/size/sha256/notes/path`），已是最新返回 204 |
-| GET | `/release/check?platform=&channel=&current=` | 否 | 一次拿全：`{policy, force, release}`。policy = `auto_check / interval_hours / min_version` |
+| GET | `/release/check?platform=&channel=&current=` | 否 | 一次拿全：`{policy, force, release}`。policy = `auto_check / min_version`（只在启动时查，没有间隔） |
 | GET | `/release/:id/download` | 否 | 下载安装包，支持 Range（断点续传） |
 | GET | `/admin` | 登录后 | 管理台网页：登录后顶部切「设备管理 / 发布管理」，`/` 会跳到它 |
 | GET | `/admin/policy` | Bearer | 各平台的更新策略 |
-| PUT | `/admin/policy/:platform` | Bearer | `{auto_check, interval_hours, min_version}`，interval 1..168 |
+| PUT | `/admin/policy/:platform` | Bearer | `{auto_check, min_version}` |
 | GET | `/admin/releases` | Bearer | 发布列表 |
 | POST | `/admin/releases` | Bearer | multipart 上传：`platform`、`channel`、`version`、`notes`、`mandatory`、`file` |
 | POST | `/admin/releases/:id/publish` | Bearer | `{published:true|false}` 发布或撤回 |
