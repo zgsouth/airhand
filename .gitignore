@@ -23,7 +23,6 @@ web/.env
 # 本地打包用的构建期变量（服务器地址、指纹），不要提交
 .build-env
 
-
 # 本地代码签名证书：macOS 的自签名 p12（含私钥）、导出的证书和私钥。
 # 私钥泄露等于别人能签出冒充你的包，绝对不能提交。推荐放在 signing/ 下，例如 signing/Airhand Dev.p12
 signing/*
@@ -33,3 +32,5 @@ signing/*
 *.cer
 *.mobileprovision
 
+# 本地 Agent 的记忆/会话数据（每个开发者机器自己的），不要提交
+/.workbuddy/
