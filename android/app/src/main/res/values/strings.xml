@@ -255,6 +255,11 @@
     <string name="clear_devices_confirm">All devices in My devices will be removed.</string>
     <string name="data_note">All data (settings, saved devices, this phone\'s control code, crash log) stays in the app\'s private folder. It is never backed up elsewhere and is deleted when you uninstall the app.</string>
     <string name="settings_about">About</string>
+    <string name="update_force_title">Update required</string>
+    <string name="update_force_body">This build is older than the minimum supported version (%1$s). Update to keep using Airhand.</string>
+    <string name="update_quit">Quit</string>
+    <string name="update_later">Later</string>
+    <string name="update_ignore">Skip this version</string>
     <string name="update_check">Check for updates</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_up_to_date">You\'re up to date</string>

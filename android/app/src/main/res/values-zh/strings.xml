@@ -247,6 +247,11 @@
     <string name="clear_devices_confirm">“我的设备”里的所有设备都会被删除。</string>
     <string name="data_note">所有数据（设置、保存的设备、本机控制码、崩溃日志）只保存在本应用的私有目录里，不会备份到其他地方，卸载应用时一并删除。</string>
     <string name="settings_about">关于</string>
+    <string name="update_force_title">这个版本必须更新</string>
+    <string name="update_force_body">服务器要求最低版本 %1$s，当前版本太旧。更新后才能继续使用。</string>
+    <string name="update_quit">退出</string>
+    <string name="update_later">稍后</string>
+    <string name="update_ignore">忽略此版本</string>
     <string name="update_check">检查更新</string>
     <string name="update_checking">正在检查更新…</string>
     <string name="update_up_to_date">已是最新版本</string>

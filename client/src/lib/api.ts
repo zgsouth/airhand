@@ -679,10 +679,27 @@ export interface UpdateRelease {
   path: string;
 }
 
+/** 后台配的更新策略（管理台「更新策略」） */
+export interface UpdatePolicy {
+  /** 启动时自动检查 */
+  auto_check: boolean;
+  /** 自动检查间隔（小时） */
+  interval_hours: number;
+  /** 最低可用版本，低于它必须更新；空字符串表示不强制 */
+  min_version: string;
+}
+
+/** 一次检查的结果：策略 + 是否强制 + 有没有新版 */
+export interface UpdateCheck {
+  policy: UpdatePolicy;
+  force: boolean;
+  release: UpdateRelease | null;
+}
+
 /** 自建更新：查版本、下安装包、交给系统安装。只有桌面版有 */
 export interface Updates {
-  /** 返回 null 表示已经是最新的 */
-  check(base: string, current: string): Promise<UpdateRelease | null>;
+  /** 策略、是否强制、有没有新版，一次拿全 */
+  check(base: string, current: string): Promise<UpdateCheck>;
   /** 下载并校验 sha256，返回本地文件路径；进度通过 onProgress 回调 */
   download(base: string, release: UpdateRelease, onProgress: (received: number, total: number) => void): Promise<string>;
   /** Windows 拉起安装程序，macOS 打开 dmg */

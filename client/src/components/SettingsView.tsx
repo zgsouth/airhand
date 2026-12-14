@@ -7,8 +7,9 @@
 // * 更新（桌面版，有更新源的构建才有）；
 // * 关于：版本、配置文件、快捷键、卸载（macOS）、退出 Airhand。
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { api, toProblem, type HostState, type PrivacyChange, type Problem, type ServerConfig, type UpdateRelease } from "../lib/api";
+import { api, toProblem, type HostState, type PrivacyChange, type Problem, type ServerConfig } from "../lib/api";
 import { baseUrl } from "../lib/account";
+import { checkNow, clearIgnored, downloadNow, installNow, useUpdate } from "../lib/update";
 import { hostAction } from "../lib/actions";
 import { useT, type MsgKey } from "../lib/i18n";
 import { problemText } from "../lib/messages";
@@ -919,138 +920,101 @@ function ServerForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: (cfg
 
 // ───────────────────────── 更新 ─────────────────────────
 
-type UpdatePhase = "idle" | "checking" | "uptodate" | "available" | "downloading" | "downloaded" | "failed";
-
 /**
  * 自建更新：版本清单和安装包都在自己的 account-api 上（见 account-api/releases.js）。
- * 只在打开这一页、点「检查更新」时才去查，没有后台定时检查。
+ * 自动检查开不开、间隔多久、最低版本多少，全由后台「更新策略」决定；这里只是显示和手动操作。
  */
 function UpdatesPage() {
   const t = useT();
   const app = useStore((s) => s.app);
+  const u = useUpdate();
   const base = baseUrl();
-  const [phase, setPhase] = useState<UpdatePhase>("idle");
-  const [release, setRelease] = useState<UpdateRelease | null>(null);
-  const [file, setFile] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<{ received: number; total: number } | null>(null);
-  const busy = phase === "checking" || phase === "downloading";
+  const busy = u.phase === "checking" || u.phase === "downloading";
+  const pct = u.progress && u.progress.total > 0 ? Math.min(100, Math.floor((u.progress.received * 100) / u.progress.total)) : 0;
+  const ignoredThis = !!u.release && u.release.version === u.ignored;
 
-  const check = async () => {
-    if (!api.updates) return;
-    if (!base) {
-      setError(t("update.noSource"));
-      setPhase("failed");
-      return;
-    }
-    setPhase("checking");
-    setError(null);
-    setRelease(null);
-    setFile(null);
-    setProgress(null);
-    try {
-      const found = await api.updates.check(base, app?.version ?? "0.0.0");
-      if (found) {
-        setRelease(found);
-        setPhase("available");
-      } else {
-        setPhase("uptodate");
-      }
-    } catch (e) {
-      setError(String(e));
-      setPhase("failed");
-    }
-  };
-
-  const download = async () => {
-    if (!api.updates || !release) return;
-    setPhase("downloading");
-    setError(null);
-    setProgress({ received: 0, total: release.size });
-    try {
-      const path = await api.updates.download(base, release, (received, total) =>
-        setProgress({ received, total }),
-      );
-      setFile(path);
-      setPhase("downloaded");
-    } catch (e) {
-      setError(String(e));
-      setPhase("failed");
-    }
-  };
-
-  const install = async () => {
-    if (!api.updates || !file) return;
-    try {
-      await api.updates.install(file);
-    } catch (e) {
-      setError(String(e));
-      setPhase("failed");
-    }
-  };
-
-  const pct = progress && progress.total > 0 ? Math.min(100, Math.floor((progress.received * 100) / progress.total)) : 0;
   const status =
-    phase === "checking"
+    u.phase === "checking"
       ? t("update.checking")
-      : phase === "uptodate"
-        ? t("update.upToDate")
-        : phase === "available" && release
-          ? t("update.available", { version: release.version })
-          : phase === "downloading" && release
-            ? t("update.downloading", { version: release.version, pct: String(pct) })
-            : phase === "downloaded"
-              ? t("update.downloaded")
-              : phase === "failed"
-                ? error ?? t("update.failedCheck", { reason: error ?? "" })
+      : u.phase === "downloading" && u.release
+        ? t("update.downloading", { version: u.release.version, pct: String(pct) })
+        : u.phase === "downloaded"
+          ? t("update.downloaded")
+          : u.phase === "failed"
+            ? (u.error ?? t("update.failedCheck", { reason: u.error ?? "" }))
+            : u.phase === "available" && u.release
+              ? t("update.available", { version: u.release.version })
+              : u.phase === "uptodate"
+                ? t("update.upToDate")
                 : t("update.idle");
 
   return (
     <>
       <h1 className="page-title">{t("settings.updates")}</h1>
+
       <Group title={t("settings.about")}>
         <Row title={t("update.current")}>
           <span className="row-value">v{app?.version ?? "—"}</span>
         </Row>
         <Row title={t("update.source")} desc={base || t("update.noSource")}>
-          <span className="row-value ellipsis" title={base}>
-            {base || "—"}
+          <span className="row-value ellipsis" title={base}>{base || "—"}</span>
+        </Row>
+      </Group>
+
+      <Group title={t("update.policy")} foot={t("update.policyNote")}>
+        <Row title={t("update.autoOn")}>
+          <span className="row-value">{u.policy ? (u.policy.auto_check ? t("update.on") : t("update.autoOff")) : "—"}</span>
+        </Row>
+        <Row title={t("update.interval")}>
+          <span className="row-value">
+            {u.policy ? t("update.intervalValue", { hours: String(u.policy.interval_hours) }) : "—"}
           </span>
+        </Row>
+        <Row title={t("update.minVersion")}>
+          <span className="row-value">{u.policy?.min_version ? `v${u.policy.min_version}` : t("update.none")}</span>
         </Row>
       </Group>
 
       <Group>
         <Row title={t("update.check")} desc={status}>
-          <button className="primary-btn" disabled={busy || !api.updates} onClick={() => void check()}>
-            {phase === "checking" && <span className="spinner tiny" />}
-            <span>{phase === "checking" ? t("update.checking") : t("update.check")}</span>
+          <button className="primary-btn" disabled={busy || !api.updates} onClick={() => void checkNow()}>
+            {u.phase === "checking" && <span className="spinner tiny" />}
+            <span>{u.phase === "checking" ? t("update.checking") : t("update.check")}</span>
           </button>
         </Row>
 
-        {release && (
+        {u.release && (
           <Row title={t("update.notes")} stack>
-            <div className="row-desc" style={{ whiteSpace: "pre-wrap" }}>{release.notes || "—"}</div>
+            <div className="row-desc" style={{ whiteSpace: "pre-wrap" }}>{u.release.notes || "—"}</div>
             <div className="row-desc">
-              {t("update.available", { version: release.version })} · {formatBytes(release.size)}
-              {release.mandatory && <span className="badge warn" style={{ marginLeft: 8 }}>{t("update.mandatory")}</span>}
+              {t("update.available", { version: u.release.version })} · {formatBytes(u.release.size)}
+              {u.release.mandatory && <span className="badge warn" style={{ marginLeft: 8 }}>{t("update.mandatory")}</span>}
             </div>
-            {phase === "downloading" && progress && (
-              <div style={{ height: 6, borderRadius: 3, background: "var(--line, #d9dee7)", overflow: "hidden", marginTop: 8 }}>
-                <div style={{ height: "100%", width: `${pct}%`, background: "var(--brand, #2f6ee6)", transition: "width .2s" }} />
+            {ignoredThis && (
+              <div className="row-desc">
+                {t("update.ignored", { version: u.release.version })}
+                <button className="text-btn" style={{ marginLeft: 8 }} onClick={() => clearIgnored()}>
+                  {t("update.unignore")}
+                </button>
+              </div>
+            )}
+            {u.phase === "downloading" && u.progress && (
+              <div className="progress" style={{ marginTop: 8 }}>
+                <div style={{ width: `${pct}%` }} />
               </div>
             )}
             <div className="row" style={{ gap: 8, marginTop: 10 }}>
-              {phase !== "downloaded" ? (
-                <button className="primary-btn" disabled={phase === "downloading"} onClick={() => void download()}>
+              {u.phase !== "downloaded" ? (
+                <button className="primary-btn" disabled={u.phase === "downloading"} onClick={() => void downloadNow()}>
                   {t("update.download")}
                 </button>
               ) : (
-                <button className="primary-btn" onClick={() => void install()}>
+                <button className="primary-btn" onClick={() => void installNow()}>
                   {t("update.install")}
                 </button>
               )}
-              {phase === "failed" && (
-                <button className="ghost-btn" onClick={() => void check()}>
+              {(u.phase === "failed" || u.phase === "downloaded") && (
+                <button className="ghost-btn" onClick={() => void checkNow()}>
                   {t("update.retry")}
                 </button>
               )}
@@ -1059,8 +1023,6 @@ function UpdatesPage() {
           </Row>
         )}
       </Group>
-
-      <p className="group-foot">{t("update.sourceHint")}</p>
     </>
   );
 }

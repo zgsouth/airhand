@@ -80,6 +80,20 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
   `);
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS releases_platform_version ON releases (platform, channel, version)');
 
+  // 更新策略：每个平台一行，客户端启动时读它决定「要不要自动查」「是不是被强制」
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS release_policy (
+      platform       TEXT PRIMARY KEY,
+      auto_check     INTEGER NOT NULL DEFAULT 1,
+      interval_hours INTEGER NOT NULL DEFAULT 6,
+      min_version    TEXT NOT NULL DEFAULT '',
+      updated_at     INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+  for (const p of PLATFORMS) {
+    db.prepare('INSERT OR IGNORE INTO release_policy (platform, auto_check, interval_hours, min_version) VALUES (?, 1, 6, \'\')').run(p);
+  }
+
   const upload = multer({
     storage: multer.diskStorage({ destination: staging }),
     limits: { fileSize: 512 * 1024 * 1024 },
@@ -129,6 +143,45 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
     `).get(platform, channel, current);
     if (!row) return res.sendStatus(204);
     res.json(rowJson(row));
+  });
+
+  // ---------- 客户端：一次拿到「策略 + 有没有新版 + 是否强制」 ----------
+  // 客户端启动时调它：policy.auto_check 决定要不要自动查，force 决定要不要挡住使用。
+  // 永远返回 200（release 为 null 表示已是最新），省得客户端区分 204。
+  const policyOf = (platform) => {
+    const row = db.prepare('SELECT * FROM release_policy WHERE platform = ?').get(platform);
+    if (!row) return { auto_check: true, interval_hours: 6, min_version: '' };
+    return {
+      auto_check: !!row.auto_check,
+      interval_hours: row.interval_hours,
+      min_version: row.min_version || '',
+    };
+  };
+
+  app.get('/release/check', (req, res) => {
+    const platform = String(req.query.platform || '').toLowerCase();
+    const channel = String(req.query.channel || 'stable').toLowerCase();
+    if (!PLATFORMS.includes(platform)) {
+      return res.status(400).json({ error: `platform 必须是 ${PLATFORMS.join(' / ')}` });
+    }
+    if (!CHANNELS.includes(channel)) {
+      return res.status(400).json({ error: `channel 必须是 ${CHANNELS.join(' / ')}` });
+    }
+    const currentRaw = String(req.query.current || '').trim();
+    const current = currentRaw ? buildNumber(currentRaw) : 0;
+    const policy = policyOf(platform);
+    const minBuild = policy.min_version ? buildNumber(policy.min_version) : null;
+    // 这个平台上最新的一条已发布版本（不管比不比当前新）
+    const latest = db.prepare(`
+      SELECT * FROM releases
+      WHERE platform = ? AND channel = ? AND published = 1
+      ORDER BY build DESC LIMIT 1
+    `).get(platform, channel);
+    // 只有「确实有一个够新的包能装」时才强制：否则最低版本设错了会把人锁死在门外，一个能装的都没有
+    const force =
+      current !== null && minBuild !== null && current < minBuild && !!latest && latest.build >= minBuild;
+    const row = current !== null && latest && latest.build > current ? latest : null;
+    res.json({ policy, force, release: row ? rowJson(row) : null });
   });
 
   // ---------- 客户端：下载（支持 Range） ----------
@@ -182,6 +235,44 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
   app.get('/admin/releases', authMiddleware, (req, res) => {
     const rows = db.prepare('SELECT * FROM releases ORDER BY published_at DESC, build DESC, id DESC').all();
     res.json(rows.map(rowJson));
+  });
+
+  // ---------- 管理：更新策略 ----------
+  app.get('/admin/policy', authMiddleware, (req, res) => {
+    const rows = db.prepare('SELECT * FROM release_policy ORDER BY platform').all();
+    res.json(rows.map((r) => ({
+      platform: r.platform,
+      auto_check: !!r.auto_check,
+      interval_hours: r.interval_hours,
+      min_version: r.min_version || '',
+      updated_at: r.updated_at,
+    })));
+  });
+
+  app.put('/admin/policy/:platform', authMiddleware, (req, res) => {
+    const platform = String(req.params.platform || '').toLowerCase();
+    if (!PLATFORMS.includes(platform)) return res.status(400).json({ error: 'platform 不合法' });
+    const body = req.body || {};
+    const auto = body.auto_check === undefined ? true : !!body.auto_check;
+    const hours = Number(body.interval_hours ?? 6);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 168) {
+      return res.status(400).json({ error: 'interval_hours 必须是 1..168 的整数' });
+    }
+    const minVersion = String(body.min_version || '').trim().replace(/^v/i, '');
+    if (minVersion && buildNumber(minVersion) === null) {
+      return res.status(400).json({ error: 'min_version 必须留空或写成 X.Y.Z / X.Y.Z-rc.N' });
+    }
+    db.prepare(`
+      INSERT INTO release_policy (platform, auto_check, interval_hours, min_version, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(platform) DO UPDATE SET
+        auto_check = excluded.auto_check,
+        interval_hours = excluded.interval_hours,
+        min_version = excluded.min_version,
+        updated_at = excluded.updated_at
+    `).run(platform, auto ? 1 : 0, hours, minVersion, Date.now());
+    console.log('[release] 策略', platform, auto ? '自动检查' : '手动', `${hours}h`, minVersion || '无最低版本');
+    res.json({ platform, auto_check: auto, interval_hours: hours, min_version: minVersion });
   });
 
   // ---------- 管理：上传 ----------

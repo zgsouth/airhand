@@ -76,6 +76,8 @@ class MainActivity : AirhandActivity() {
         setContent {
             AirhandTheme {
                 PhoneHome(tab.intValue) { tab.intValue = it }
+                // 启动时的更新提示：强制更新会挡住界面，普通新版可以稍后 / 忽略
+                UpdatePrompts()
             }
         }
     }

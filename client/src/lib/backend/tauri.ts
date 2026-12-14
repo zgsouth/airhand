@@ -14,6 +14,7 @@ import type {
   SavedDevice,
   ServerConfig,
   ServerSettings,
+  UpdateCheck,
   UpdateRelease,
   WindowFrame,
 } from "../api";
@@ -28,7 +29,7 @@ function unlistenLater(p: Promise<UnlistenFn>): () => void {
 
 /** 自建更新：下载和校验都在 Rust 里做（见 src-tauri/src/update.rs），进度用事件回传 */
 const updates = {
-  check: (base: string, current: string) => invoke<UpdateRelease | null>("update_check", { base, current }),
+  check: (base: string, current: string) => invoke<UpdateCheck>("update_check", { base, current }),
   download: async (
     base: string,
     release: UpdateRelease,

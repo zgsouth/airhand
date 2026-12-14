@@ -38,6 +38,27 @@ struct Progress {
     total: u64,
 }
 
+/// 后台配的更新策略（每个平台一行，管理台「更新策略」里改）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Policy {
+    /// 启动时自动检查（关掉就只能手动点）
+    pub auto_check: bool,
+    /// 自动检查的间隔（小时）
+    pub interval_hours: u32,
+    /// 最低可用版本：低于它必须更新，留空表示不强制
+    #[serde(default)]
+    pub min_version: String,
+}
+
+/// `/release/check` 的返回：策略 + 是否强制 + 有没有新版
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CheckResult {
+    pub policy: Policy,
+    pub force: bool,
+    #[serde(default)]
+    pub release: Option<Release>,
+}
+
 /// 本机平台名，和 account-api 的 `PLATFORMS` 对上
 pub fn platform() -> &'static str {
     if cfg!(target_os = "windows") {
@@ -62,15 +83,15 @@ fn client() -> Result<reqwest::Client> {
         .context("can't create the HTTP client")
 }
 
-/// 查最新版：`None` 表示已经是最新的（服务端 204）
+/// 查策略和新版：一次请求拿全（服务端 `/release/check`，永远 200）
 #[tauri::command]
-pub async fn update_check(base: String, current: String) -> Result<Option<Release>, String> {
+pub async fn update_check(base: String, current: String) -> Result<CheckResult, String> {
     check(&base, platform(), &current).await.map_err(|e| format!("{e:#}"))
 }
 
-async fn check(base: &str, platform: &str, current: &str) -> Result<Option<Release>> {
+async fn check(base: &str, platform: &str, current: &str) -> Result<CheckResult> {
     let url = format!(
-        "{}/release/latest?platform={}&channel=stable&current={}",
+        "{}/release/check?platform={}&channel=stable&current={}",
         base.trim_end_matches('/'),
         urlencode(platform),
         urlencode(current),
@@ -80,16 +101,13 @@ async fn check(base: &str, platform: &str, current: &str) -> Result<Option<Relea
         .send()
         .await
         .with_context(|| format!("连不上更新服务器（{url}）"))?;
-    if res.status() == reqwest::StatusCode::NO_CONTENT {
-        return Ok(None);
-    }
     if !res.status().is_success() {
         let code = res.status().as_u16();
         let body = res.text().await.unwrap_or_default();
         bail!("更新服务器返回 {code}：{}", body.trim());
     }
-    let release: Release = res.json().await.context("看不懂更新服务器的返回")?;
-    Ok(Some(release))
+    let result: CheckResult = res.json().await.context("看不懂更新服务器的返回")?;
+    Ok(result)
 }
 
 /// 下载安装包到临时目录，边下边算 sha256，下完校验。返回本地文件路径

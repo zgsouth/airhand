@@ -6,12 +6,14 @@ import { Popouts } from "./components/PopoutView";
 import { SessionView } from "./components/SessionView";
 import { SettingsView } from "./components/SettingsView";
 import { TitleBar } from "./components/TitleBar";
+import { ForceUpdateGate, UpdatePrompt } from "./components/UpdateDialogs";
 import { WebUnsupported, webUnsupported } from "./components/WebUnsupported";
 import { allowClose, applyFullscreen, closeTab, loadDevices, reopenLast } from "./lib/actions";
 import { api } from "./lib/api";
 import { supportedDecoders } from "./lib/codec";
 import { setLang, useLang } from "./lib/i18n";
 import { markPlatform } from "./lib/platform";
+import { startAutoCheck } from "./lib/update";
 import { isDesktop, store, useStore } from "./lib/store";
 
 markPlatform();
@@ -132,6 +134,11 @@ function Main() {
     wasImmersive.current = immersive;
   }, [immersive]);
 
+  // 自建更新：启动后查一次（策略和强制都在里面），之后按后台配的间隔复查
+  useEffect(() => {
+    startAutoCheck();
+  }, []);
+
   const active = sessions.find((s) => s.id === view);
 
   return (
@@ -155,6 +162,9 @@ function Main() {
       <ConfirmDialog />
       {/* 放在单独窗口里的显示器：界面渲染到那些窗口里（portal） */}
       <Popouts />
+      {/* 更新：自动检查发现新版的提示（可忽略），以及低于最低版本时的强制遮罩 */}
+      <UpdatePrompt />
+      <ForceUpdateGate />
     </div>
   );
 }

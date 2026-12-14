@@ -8,6 +8,7 @@
 // 空白处靠 Tauri 的 data-tauri-drag-region="deep" 拖动窗口：可交互的按钮不会触发拖动。
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../lib/api";
+import { isIgnored, useUpdate } from "../lib/update";
 import { closeTab, fmtCode } from "../lib/actions";
 import { useT } from "../lib/i18n";
 import { sessionStateText } from "../lib/messages";
@@ -313,8 +314,11 @@ function ServerIndicator() {
 function SettingsButton() {
   const t = useT();
   const on = useStore((s) => s.view === "settings");
+  const u = useUpdate();
+  // 自动检查发现新版、而且没被「忽略此版本」时才亮小点
+  const dot = !!u.release && !u.force && u.policy?.auto_check !== false && !isIgnored();
   const hint = t(api.kind === "web" ? "settings.title" : "tabs.settingsTip");
-  const title = hint;
+  const title = dot ? `${hint} · ${t("update.badge", { version: u.release!.version })}` : hint;
   return (
     <button
       className={`title-btn ${on ? "on" : ""}`}
@@ -326,6 +330,7 @@ function SettingsButton() {
     >
       <IconSettings size={18} />
       <span className="settings-label">{t("settings.title")}</span>
+      {dot && <span className="title-dot" />}
     </button>
   );
 }

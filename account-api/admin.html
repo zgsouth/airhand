@@ -89,6 +89,7 @@
     <nav class="tabs">
       <button id="tabDevices" class="on">设备管理<span class="count" id="devCount"></span></button>
       <button id="tabReleases">发布管理<span class="count" id="relCount"></span></button>
+      <button id="tabPolicy">更新策略</button>
     </nav>
 
     <!-- 设备 -->
@@ -155,6 +156,25 @@
         <div class="msg" id="relMsg"></div>
       </div>
     </section>
+
+    <!-- 更新策略 -->
+    <section id="policy" class="hidden">
+      <div class="card">
+        <h2 style="margin:0 0 6px">更新策略</h2>
+        <p class="hint" style="margin-bottom:14px">
+          这里配的是每个平台「客户端怎么检查更新」。改完点右边的保存，客户端下次启动就按新策略走。
+        </p>
+        <table>
+          <thead><tr><th style="width:120px">平台</th><th style="width:150px">自动检查</th><th style="width:170px">检查间隔（小时）</th><th>最低可用版本</th><th style="width:90px">操作</th></tr></thead>
+          <tbody id="policyRows"></tbody>
+        </table>
+        <div class="msg" id="policyMsg"></div>
+        <p class="hint" style="margin-top:14px">
+          <b>自动检查</b>：开着的话，客户端启动后自己查一次（最多每 N 小时一次），发现新版只在设置上亮个点，装不装由用户决定；关掉就只能手动点「检查更新」。<br />
+          <b>最低可用版本</b>：低于这个版本的客户端会被<b>完全挡住</b>，只能「立即更新」或「退出」。留空表示不强制。填 <code>0.4.5</code> 这种写法，只影响当前平台。
+        </p>
+      </div>
+    </section>
   </section>
 </main>
 
@@ -165,6 +185,7 @@ const USER_KEY = 'airhand.admin.user';
 let token = localStorage.getItem(TOKEN_KEY) || '';
 let devices = [];
 let releases = [];
+let policies = [];
 let tab = 'devices';
 
 const PLATFORM_LABEL = { windows: 'Windows', android: 'Android', macos: 'macOS' };
@@ -238,14 +259,17 @@ function enterPanel() {
   selectTab(tab);
   void loadDevices();
   void loadReleases();
+  void loadPolicy();
 }
 
 function selectTab(next) {
   tab = next;
   $('tabDevices').classList.toggle('on', next === 'devices');
   $('tabReleases').classList.toggle('on', next === 'releases');
+  $('tabPolicy').classList.toggle('on', next === 'policy');
   show('devices', next === 'devices');
   show('releases', next === 'releases');
+  show('policy', next === 'policy');
 }
 
 // ---------- 设备 ----------
@@ -440,12 +464,94 @@ async function upload() {
   }
 }
 
+// ---------- 更新策略 ----------
+function renderPolicy() {
+  const tbody = $('policyRows');
+  tbody.innerHTML = '';
+  if (!policies.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty">读不到策略</td></tr>';
+    return;
+  }
+  for (const p of policies) {
+    const tr = document.createElement('tr');
+
+    const name = document.createElement('td');
+    name.textContent = PLATFORM_LABEL[p.platform] || p.platform;
+
+    const auto = document.createElement('td');
+    const autoInput = document.createElement('input');
+    autoInput.type = 'checkbox';
+    autoInput.checked = !!p.auto_check;
+    autoInput.style.width = 'auto';
+    const autoLabel = document.createElement('label');
+    autoLabel.style.cssText = 'display:flex;gap:6px;align-items:center;margin:0;font-size:13px;color:var(--ink)';
+    autoLabel.append(autoInput, document.createTextNode('启动时自动查'));
+    auto.append(autoLabel);
+
+    const hours = document.createElement('td');
+    const hoursInput = document.createElement('input');
+    hoursInput.type = 'text';
+    hoursInput.value = String(p.interval_hours);
+    hoursInput.style.maxWidth = '90px';
+    hours.append(hoursInput);
+
+    const min = document.createElement('td');
+    const minInput = document.createElement('input');
+    minInput.type = 'text';
+    minInput.placeholder = '留空 = 不强制';
+    minInput.value = p.min_version || '';
+    minInput.style.maxWidth = '180px';
+    min.append(minInput);
+
+    const ops = document.createElement('td');
+    const save = document.createElement('button');
+    save.className = 'link';
+    save.textContent = '保存';
+    save.onclick = async () => {
+      const interval = Number(hoursInput.value.trim());
+      if (!Number.isInteger(interval) || interval < 1 || interval > 168) {
+        return setMsg('policyMsg', '检查间隔要是 1~168 的整数', 'bad');
+      }
+      try {
+        await api('/admin/policy/' + p.platform, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            auto_check: autoInput.checked,
+            interval_hours: interval,
+            min_version: minInput.value.trim(),
+          }),
+        });
+        setMsg('policyMsg', `${PLATFORM_LABEL[p.platform] || p.platform} 已保存`, 'good');
+        await loadPolicy();
+      } catch (e) {
+        setMsg('policyMsg', e.message, 'bad');
+      }
+    };
+    ops.append(save);
+
+    tr.append(name, auto, hours, min, ops);
+    tbody.append(tr);
+  }
+}
+
+async function loadPolicy() {
+  try {
+    const rows = await api('/admin/policy');
+    policies = Array.isArray(rows) ? rows : [];
+    renderPolicy();
+  } catch (e) {
+    if (e.message !== 'unauthorized') setMsg('policyMsg', e.message, 'bad');
+  }
+}
+
 // ---------- 绑定 ----------
 $('loginBtn').onclick = login;
 $('pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
 $('logoutBtn').onclick = () => logout();
 $('tabDevices').onclick = () => selectTab('devices');
 $('tabReleases').onclick = () => selectTab('releases');
+$('tabPolicy').onclick = () => selectTab('policy');
 $('devReload').onclick = loadDevices;
 $('devSearch').addEventListener('input', renderDevices);
 $('relReload').onclick = loadReleases;

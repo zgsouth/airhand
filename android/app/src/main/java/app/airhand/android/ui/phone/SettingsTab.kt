@@ -552,11 +552,12 @@ private fun UpdateRow(ctx: Context, scope: kotlinx.coroutines.CoroutineScope) {
         scope.launch {
             val r = runCatching { Updates.check(base, BuildConfig.VERSION_NAME) }
             r.onSuccess { found ->
-                if (found == null) {
+                val newest = found.release
+                if (newest == null) {
                     status = ctx.getString(R.string.update_up_to_date)
                 } else {
-                    release = found
-                    status = ctx.getString(R.string.update_available, found.version)
+                    release = newest
+                    status = ctx.getString(R.string.update_available, newest.version)
                 }
             }.onFailure { e ->
                 status = ctx.getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)

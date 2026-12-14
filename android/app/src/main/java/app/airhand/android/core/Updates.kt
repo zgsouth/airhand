@@ -22,6 +22,12 @@ import java.security.MessageDigest
  * 只在「设置 → 关于 → 检查更新」里手动触发，没有后台自动检查。
  */
 object Updates {
+    /** 后台配的策略（管理台「更新策略」） */
+    data class Policy(val autoCheck: Boolean, val intervalHours: Int, val minVersion: String)
+
+    /** 一次检查的结果：策略 + 是否强制 + 有没有新版 */
+    data class CheckResult(val policy: Policy, val force: Boolean, val release: Release?)
+
     data class Release(
         val id: Long,
         val version: String,
@@ -37,12 +43,12 @@ object Updates {
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 60_000
 
-    /** 查最新版：null 表示已经是最新的 */
-    suspend fun check(base: String, current: String): Release? = withContext(Dispatchers.IO) {
+    /** 查一次：策略、是否强制、有没有新版（服务端 `/release/check`，永远 200） */
+    suspend fun check(base: String, current: String): CheckResult = withContext(Dispatchers.IO) {
         val b = base.trim().trimEnd('/')
         if (b.isEmpty()) throw IOException("还没配置账号服务地址")
         val q = URLEncoder.encode(current, "UTF-8")
-        val conn = (URL("$b/release/latest?platform=android&channel=stable&current=$q").openConnection() as HttpURLConnection).apply {
+        val conn = (URL("$b/release/check?platform=android&channel=stable&current=$q").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
@@ -50,27 +56,59 @@ object Updates {
         }
         try {
             val code = conn.responseCode
-            if (code == 204) return@withContext null
             if (code !in 200..299) {
                 val body = conn.errorStream?.bufferedReader()?.use { it.readText() }?.trim().orEmpty()
                 throw IOException("更新服务器返回 $code${if (body.isEmpty()) "" else "：$body"}")
             }
             val text = conn.inputStream.bufferedReader().use { it.readText() }
             val o = JSONObject(text)
-            Release(
-                id = o.optLong("id"),
-                version = o.optString("version"),
-                build = o.optInt("build"),
-                filename = o.optString("filename"),
-                size = o.optLong("size"),
-                sha256 = o.optString("sha256"),
-                notes = o.optString("notes"),
-                mandatory = o.optBoolean("mandatory"),
-                path = o.optString("path"),
+            val p = o.optJSONObject("policy")
+            val policy = Policy(
+                autoCheck = p?.optBoolean("auto_check", true) ?: true,
+                intervalHours = p?.optInt("interval_hours", 6) ?: 6,
+                minVersion = p?.optString("min_version").orEmpty(),
+            )
+            val r = o.optJSONObject("release")
+            CheckResult(
+                policy = policy,
+                force = o.optBoolean("force"),
+                release = r?.let {
+                    Release(
+                        id = it.optLong("id"),
+                        version = it.optString("version"),
+                        build = it.optInt("build"),
+                        filename = it.optString("filename"),
+                        size = it.optLong("size"),
+                        sha256 = it.optString("sha256"),
+                        notes = it.optString("notes"),
+                        mandatory = it.optBoolean("mandatory"),
+                        path = it.optString("path"),
+                    )
+                },
             )
         } finally {
             conn.disconnect()
         }
+    }
+
+    // ---- 本地记的两件事：忽略过的版本、上次检查时间 ----
+
+    private fun prefs(context: Context) = context.getSharedPreferences("airhand.updates", Context.MODE_PRIVATE)
+
+    /** 用户点过「忽略此版本」的版本号：同一个版本不再弹窗，设置里还能手动装 */
+    fun ignoredVersion(context: Context): String? = prefs(context).getString("ignored", null)
+
+    fun setIgnoredVersion(context: Context, version: String?) {
+        prefs(context).edit().apply {
+            if (version == null) remove("ignored") else putString("ignored", version)
+        }.apply()
+    }
+
+    /** 上次自动检查的时间（毫秒），用来按后台配的间隔限流 */
+    fun lastCheckAt(context: Context): Long = prefs(context).getLong("checkedAt", 0L)
+
+    fun setLastCheckAt(context: Context, at: Long) {
+        prefs(context).edit().putLong("checkedAt", at).apply()
     }
 
     /**
