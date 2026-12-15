@@ -55,6 +55,7 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | GET | `/admin/upload-tokens?scope=` | Bearer | 上传凭证列表；`scope` = `release`（macOS 发布）/ `apps`（软件上传） |
 | POST | `/admin/upload-tokens` | Bearer | 创建凭证：`{name?, scope, days?}`（默认 30 天，最长 3650 天）或 `{name?, scope, expires_at}`（毫秒时间戳），返回含明文 `token` |
 | DELETE | `/admin/upload-tokens/:id` | Bearer | 删除凭证，立即失效 |
+| POST | `/admin/markdown` | Bearer | 管理台 Markdown 实时预览：`{text}` → `{html}`（规则与下载页一致） |
 
 ## 环境变量
 
@@ -78,7 +79,7 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 ```bash
 cd account-api
 ./build-image.sh                 # 用 package.json 里的版本
-./build-image.sh --bump 0.3.5    # 先把版本号改成 0.3.5（package.json / lock / server.js 三处）再构建
+./build-image.sh --bump 0.3.6    # 先把版本号改成 0.3.6（package.json / lock / server.js 三处）再构建
 ./build-image.sh --arch arm64    # 给 ARM NAS 打
 ```
 
@@ -95,9 +96,9 @@ cd account-api
 # --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
 # 老版本 Docker 的 docker load 会认为这是多架构索引而报错
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t account-api:0.3.5 --load .
+  -t account-api:0.3.6 --load .
 
-docker image inspect account-api:0.3.5 --format '{{.Architecture}}'   # 应为 amd64
+docker image inspect account-api:0.3.6 --format '{{.Architecture}}'   # 应为 amd64
 ```
 
 国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -115,12 +116,12 @@ Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来
 
 ```bash
 # Mac 上：先按上面构建，再导出 OCI 包
-docker save account-api:0.3.5 -o /tmp/oci.tar
+docker save account-api:0.3.6 -o /tmp/oci.tar
 
 # 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
 docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
   --override-arch amd64 --override-os linux \
-  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.5
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.6
 ```
 
 NAS 上：
@@ -136,7 +137,7 @@ docker load -i account-api-amd64.tar.gz
 
 ## NAS 部署
 
-镜像导入后 tag 就是 `account-api:0.3.5`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
+镜像导入后 tag 就是 `account-api:0.3.6`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
 
 ```bash
 cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET
@@ -165,7 +166,7 @@ YAML 锚点（`&logging` / `*logging`）、去掉了 `${VAR:?必须填}` 插值�
 和 Airhand 自身的更新机制无关，用来托管自己开发的 macOS 小工具：管理台「软件管理」标签页里上传
 （名称、slug、版本、官网、一句话简介、详细介绍、版本说明、安装包），自动生成公开下载页和下载直链。
 详细介绍存 Markdown，下载页渲染成 HTML（标题、列表、表格、代码块、图片等）；图片可用 base64：
-`![说明](data:image/png;base64,...)`（支持 png/jpeg/gif/webp；原始 HTML 会被转义）。管理台列表里只显示文字摘要。
+`![说明](data:image/png;base64,...)`（支持 png/jpeg/gif/webp；原始 HTML 会被转义）。管理台里同样直接展示渲染后的完整预览（不省略、不折叠），编辑时右侧实时预览。
 
 - 公开下载页：`http://<NAS>:8080/app/<slug>`
 - 最新版直链：`http://<NAS>:8080/app/<slug>/download`

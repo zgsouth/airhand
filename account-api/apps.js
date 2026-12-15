@@ -186,6 +186,12 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
     };
   };
 
+  // 管理台用：额外带上服务端渲染好的 Markdown HTML，列表里直接展示完整预览（和下载页同一套渲染/过滤规则）
+  const adminJson = (row, origin) => ({
+    ...appJson(row, origin),
+    description_html: md.render(row.description || ''),
+  });
+
   const findApp = (where, value) => db.prepare(`SELECT * FROM apps WHERE ${where} = ?`).get(value);
 
   /** 校验/修正 slug：用户填了就用它（必须能清洗出字符），没填按名称自动生成 */
@@ -396,7 +402,13 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
   app.get('/admin/apps', authMiddleware, (req, res) => {
     const rows = db.prepare('SELECT * FROM apps ORDER BY updated_at DESC, id DESC').all();
     const origin = originOf(req);
-    res.json(rows.map((r) => appJson(r, origin)));
+    res.json(rows.map((r) => adminJson(r, origin)));
+  });
+
+  // 管理台编辑详细介绍时的实时预览：Markdown → HTML，渲染和过滤规则与公开下载页完全一致
+  app.post('/admin/markdown', authMiddleware, (req, res) => {
+    const text = String((req.body || {}).text ?? '').slice(0, MAX_TEXT);
+    res.json({ html: md.render(text) });
   });
 
   // 管理台上传：和脚本接口走同一套逻辑，不限制来源（已经过 Bearer 鉴权）
@@ -423,7 +435,7 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
       Date.now(),
       id,
     );
-    res.json(appJson(findApp('id', id), originOf(req)));
+    res.json(adminJson(findApp('id', id), originOf(req)));
   });
 
   app.delete('/admin/apps/:id', authMiddleware, (req, res) => {

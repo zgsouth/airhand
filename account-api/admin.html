@@ -133,8 +133,33 @@
   .app-title { font-size: 15px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .app-title .slug { font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--dim); font-weight: 400; }
   .app-summary { color: var(--dim); font-size: 13px; margin-top: 3px; }
-  .app-desc { white-space: pre-wrap; word-break: break-word; font-size: 13px; color: #2b3446; margin-top: 10px;
-    padding: 10px 12px; background: #fafbfe; border-radius: 8px; border: 1px solid #eef1f6; }
+  .app-desc { font-size: 13px; color: #2b3446; margin-top: 10px;
+    padding: 10px 14px; background: #fafbfe; border-radius: 8px; border: 1px solid #eef1f6; }
+  /* Markdown 渲染区：和公开下载页 .md 同一套样式，完整展示不折叠不省略 */
+  .md { color: #2b3446; word-break: break-word; overflow-wrap: anywhere; }
+  .md > :first-child { margin-top: 0; }
+  .md > :last-child { margin-bottom: 0; }
+  .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 16px 0 8px; line-height: 1.35; color: var(--ink); }
+  .md h1 { font-size: 19px; } .md h2 { font-size: 17px; } .md h3 { font-size: 15px; } .md h4, .md h5, .md h6 { font-size: 14px; }
+  .md p { margin: 8px 0; }
+  .md ul, .md ol { margin: 8px 0; padding-left: 22px; }
+  .md li { margin: 3px 0; }
+  .md a { color: var(--brand); text-decoration: none; }
+  .md a:hover { text-decoration: underline; }
+  .md img { max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); display: block; margin: 10px 0; }
+  .md code { font: 12px/1.5 ui-monospace, Consolas, monospace; background: #f2f5fa; padding: 1px 5px; border-radius: 5px; color: #2b3446; }
+  .md pre { background: #f6f8fc; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; margin: 10px 0; }
+  .md pre code { background: none; padding: 0; font-size: 12px; }
+  .md blockquote { margin: 10px 0; padding: 6px 14px; border-left: 3px solid #c9d6ee; background: #f8faff; color: #4a5568; border-radius: 0 8px 8px 0; }
+  .md table { width: auto; min-width: 40%; margin: 10px 0; border-collapse: collapse; }
+  .md th, .md td { border: 1px solid #e8edf5; padding: 6px 10px; text-align: left; font-size: 13px; vertical-align: top; }
+  .md th { background: #f6f8fc; color: var(--ink); font-weight: 600; white-space: nowrap; }
+  .md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+  .app-edit-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  .app-edit-grid textarea { min-height: 140px; }
+  .md-preview { min-height: 140px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 13px; }
+  .md-preview:empty::before { content: '预览区：输入 Markdown 后在这里实时预览'; color: var(--dim); }
+  @media (max-width: 760px) { .app-edit-grid { grid-template-columns: minmax(0, 1fr); } }
   .app-meta { color: var(--dim); font-size: 12px; margin-top: 6px; }
   .app-meta a { color: var(--brand); text-decoration: none; }
   .app-ops { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -823,16 +848,8 @@ async function loadPolicy() {
 
 
 // ---------- 软件管理（自研 macOS 软件） ----------
-// 管理台列表里只展示简介摘要，避免把大段 base64 图片文本整块铺出来
-function appDescExcerpt(s) {
-  return String(s || '')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '[图片：$1]')
-    .replace(/[#>*`_\-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 200);
-}
-
+// 详细介绍由服务端渲染成 HTML（和公开下载页同一套 markdown-it 规则与安全过滤），
+// 管理台里完整展示预览，不再做纯文字摘要/省略，编辑表单也默认展开。
 function appUrl(a, path) {
   const url = a && path === 'page'
     ? (a.page_url || location.origin + a.page_path)
@@ -884,34 +901,43 @@ function renderAppCard(a) {
       <div class="app-ops">
         <button class="mini-btn" data-act="copy-page" data-url="${esc(pageUrl)}">复制下载页</button>
         <button class="mini-btn" data-act="copy-dl" data-url="${esc(dlUrl)}" ${dlUrl ? '' : 'disabled'}>复制直链</button>
-        <button class="mini-btn" data-act="edit">编辑信息</button>
         <button class="mini-btn danger" data-act="delete-app">删除软件</button>
       </div>
     </div>
-    ${a.description ? `<div class="app-desc">${esc(appDescExcerpt(a.description))}${a.description.length > 200 ? '…' : ''}</div>` : ''}
+    ${a.description ? `<div class="app-desc md">${a.description_html || esc(a.description)}</div>` : ''}
     ${a.homepage ? `<div class="app-meta">官网：<a href="${esc(a.homepage)}" target="_blank" rel="noopener">${esc(a.homepage)}</a></div>` : ''}
     <div class="app-meta">下载页：<a href="${esc(a.page_path)}" target="_blank" rel="noopener">${esc(pageUrl)}</a></div>
     <table class="app-files">
       <thead><tr><th>版本</th><th>文件</th><th>大小</th><th>上传时间</th><th>下载</th><th></th></tr></thead>
       <tbody>${versionRows}</tbody>
     </table>
-    <div class="app-edit hidden">
+    <div class="app-edit">
       <div class="grid">
         <div><label>软件名称</label><input class="edit-name" type="text" value="${esc(a.name)}" /></div>
         <div><label>标识 slug</label><input class="edit-slug" type="text" value="${esc(a.slug)}" /></div>
         <div><label>官网</label><input class="edit-homepage" type="text" value="${esc(a.homepage || '')}" placeholder="https://..." /></div>
         <div><label>一句话简介</label><input class="edit-summary" type="text" value="${esc(a.summary || '')}" /></div>
-        <div style="grid-column:1/-1"><label>详细介绍（支持 Markdown，图片可用 base64：![说明](data:image/png;base64,...)）</label><textarea class="edit-description" style="min-height:88px">${esc(a.description || '')}</textarea></div>
+      </div>
+      <div style="margin-top:12px">
+        <label>详细介绍（Markdown：左边编辑，右边实时预览；图片可用 base64：![说明](data:image/png;base64,...)）</label>
+        <div class="app-edit-grid">
+          <textarea class="edit-description">${esc(a.description || '')}</textarea>
+          <div class="md-preview md edit-preview">${a.description_html || ''}</div>
+        </div>
       </div>
       <div class="row" style="margin-top:10px">
         <button class="primary" data-act="save-edit">保存</button>
-        <button data-act="cancel-edit">取消</button>
       </div>
     </div>`;
   return card;
 }
 
+let mdPreviewTimer = 0;
+let mdPreviewSeq = 0;
+
 function renderApps() {
+  mdPreviewSeq++; // 切 tab/重新加载后作废还没回来的预览请求
+  clearTimeout(mdPreviewTimer);
   const tabs = $('appTabs');
   const box = $('appList');
   $('appsCount').textContent = apps.length ? ` (${apps.length})` : '';
@@ -990,6 +1016,29 @@ async function uploadApp() {
   }
 }
 
+// 编辑详细介绍时实时预览 Markdown（走 /admin/markdown，和下载页同一套渲染规则）
+$('appList').addEventListener('input', (e) => {
+  const ta = e.target.closest('.edit-description');
+  if (!ta) return;
+  const card = ta.closest('.app-card');
+  const preview = card && card.querySelector('.edit-preview');
+  if (!preview) return;
+  const seq = ++mdPreviewSeq;
+  clearTimeout(mdPreviewTimer);
+  mdPreviewTimer = setTimeout(async () => {
+    try {
+      const r = await api('/admin/markdown', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: ta.value }),
+      });
+      if (seq === mdPreviewSeq) preview.innerHTML = r.html || '';
+    } catch (err2) {
+      if (seq === mdPreviewSeq && err2.message !== 'unauthorized') setMsg('appMsg', '预览失败：' + err2.message, 'bad');
+    }
+  }, 250);
+});
+
 $('appList').addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-act]');
   if (!btn) return;
@@ -999,14 +1048,6 @@ $('appList').addEventListener('click', async (e) => {
   const act = btn.dataset.act;
   if (act === 'copy-page' || act === 'copy-dl' || act === 'copy-file') {
     return copyText(btn.dataset.url, act === 'copy-page' ? '下载页链接' : '下载直链');
-  }
-  if (act === 'edit') {
-    card.querySelector('.app-edit').classList.toggle('hidden');
-    return;
-  }
-  if (act === 'cancel-edit') {
-    card.querySelector('.app-edit').classList.add('hidden');
-    return;
   }
   if (act === 'save-edit') {
     const edit = card.querySelector('.app-edit');

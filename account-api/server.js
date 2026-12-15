@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // ---------- 配置 ----------
-const VERSION = '0.3.5';
+const VERSION = '0.3.6';
 const PORT = Number(process.env.PORT || 8080);
 const DB_PATH = process.env.DB_PATH || '/data/account.db';
 const AUTH_USERNAME = process.env.AUTH_USERNAME;
