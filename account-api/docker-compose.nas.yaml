@@ -12,9 +12,9 @@
 #
 # 两个镜像要先在能构建的机器上做好（或在这台 NAS 的终端里构建），compose 只负责跑：
 #   docker build -f server/Dockerfile -t airhand-server:0.4.6 .
-#   docker build -t account-api:0.3.1 ./account-api
+#   docker build -t account-api:0.3.2 ./account-api
 # 构建机上做好后导出来，在 NAS 上导入：
-#   docker save airhand-server:0.4.6 account-api:0.3.1 -o airhand-images.tar
+#   docker save airhand-server:0.4.6 account-api:0.3.2 -o airhand-images.tar
 #   docker load -i airhand-images.tar
 
 version: "3.8"
@@ -41,7 +41,7 @@ services:
         max-file: "3"
 
   account-api:
-    image: account-api:0.3.1
+    image: account-api:0.3.2
     container_name: account-api
     restart: unless-stopped
     ports:

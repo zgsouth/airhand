@@ -80,9 +80,9 @@ cd account-api
 # --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
 # 老版本 Docker 的 docker load 会认为这是多架构索引而报错
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t account-api:0.3.1 --load .
+  -t account-api:0.3.2 --load .
 
-docker image inspect account-api:0.3.1 --format '{{.Architecture}}'   # 应为 amd64
+docker image inspect account-api:0.3.2 --format '{{.Architecture}}'   # 应为 amd64
 ```
 
 国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -100,12 +100,12 @@ Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来
 
 ```bash
 # Mac 上：先按上面构建，再导出 OCI 包
-docker save account-api:0.3.1 -o /tmp/oci.tar
+docker save account-api:0.3.2 -o /tmp/oci.tar
 
 # 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
 docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
   --override-arch amd64 --override-os linux \
-  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.1
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.2
 ```
 
 NAS 上：
@@ -121,7 +121,7 @@ docker load -i account-api-amd64.tar.gz
 
 ## NAS 部署
 
-镜像导入后 tag 就是 `account-api:0.3.1`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
+镜像导入后 tag 就是 `account-api:0.3.2`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
 
 ```bash
 cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET
