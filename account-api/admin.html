@@ -155,11 +155,6 @@
   .md th, .md td { border: 1px solid #e8edf5; padding: 6px 10px; text-align: left; font-size: 13px; vertical-align: top; }
   .md th { background: #f6f8fc; color: var(--ink); font-weight: 600; white-space: nowrap; }
   .md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
-  .app-edit-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
-  .app-edit-grid textarea { min-height: 140px; }
-  .md-preview { min-height: 140px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 13px; }
-  .md-preview:empty::before { content: '预览区：输入 Markdown 后在这里实时预览'; color: var(--dim); }
-  @media (max-width: 760px) { .app-edit-grid { grid-template-columns: minmax(0, 1fr); } }
   .app-meta { color: var(--dim); font-size: 12px; margin-top: 6px; }
   .app-meta a { color: var(--brand); text-decoration: none; }
   .app-ops { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -170,7 +165,6 @@
   .app-files tr:last-child td { border-bottom: 0; }
   .app-files .mini-btn { font-size: 12px; padding: 2px 8px; }
   .app-files a.small-link { color: var(--brand); text-decoration: none; font-size: 12px; margin: 0 4px; }
-  .app-edit { margin-top: 12px; padding: 12px; border: 1px dashed #cbd6e8; border-radius: 10px; background: #fafcff; }
   .app-file-notes { color: var(--dim); font-size: 12px; white-space: pre-wrap; max-width: 260px; }
   .login-wrap { max-width: 380px; margin: 60px auto 0; }
   .empty { color: var(--dim); text-align: center; padding: 28px 0; }
@@ -910,34 +904,11 @@ function renderAppCard(a) {
     <table class="app-files">
       <thead><tr><th>版本</th><th>文件</th><th>大小</th><th>上传时间</th><th>下载</th><th></th></tr></thead>
       <tbody>${versionRows}</tbody>
-    </table>
-    <div class="app-edit">
-      <div class="grid">
-        <div><label>软件名称</label><input class="edit-name" type="text" value="${esc(a.name)}" /></div>
-        <div><label>标识 slug</label><input class="edit-slug" type="text" value="${esc(a.slug)}" /></div>
-        <div><label>官网</label><input class="edit-homepage" type="text" value="${esc(a.homepage || '')}" placeholder="https://..." /></div>
-        <div><label>一句话简介</label><input class="edit-summary" type="text" value="${esc(a.summary || '')}" /></div>
-      </div>
-      <div style="margin-top:12px">
-        <label>详细介绍（Markdown：左边编辑，右边实时预览；图片可用 base64：![说明](data:image/png;base64,...)）</label>
-        <div class="app-edit-grid">
-          <textarea class="edit-description">${esc(a.description || '')}</textarea>
-          <div class="md-preview md edit-preview">${a.description_html || ''}</div>
-        </div>
-      </div>
-      <div class="row" style="margin-top:10px">
-        <button class="primary" data-act="save-edit">保存</button>
-      </div>
-    </div>`;
+    </table>`;
   return card;
 }
 
-let mdPreviewTimer = 0;
-let mdPreviewSeq = 0;
-
 function renderApps() {
-  mdPreviewSeq++; // 切 tab/重新加载后作废还没回来的预览请求
-  clearTimeout(mdPreviewTimer);
   const tabs = $('appTabs');
   const box = $('appList');
   $('appsCount').textContent = apps.length ? ` (${apps.length})` : '';
@@ -1016,29 +987,6 @@ async function uploadApp() {
   }
 }
 
-// 编辑详细介绍时实时预览 Markdown（走 /admin/markdown，和下载页同一套渲染规则）
-$('appList').addEventListener('input', (e) => {
-  const ta = e.target.closest('.edit-description');
-  if (!ta) return;
-  const card = ta.closest('.app-card');
-  const preview = card && card.querySelector('.edit-preview');
-  if (!preview) return;
-  const seq = ++mdPreviewSeq;
-  clearTimeout(mdPreviewTimer);
-  mdPreviewTimer = setTimeout(async () => {
-    try {
-      const r = await api('/admin/markdown', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: ta.value }),
-      });
-      if (seq === mdPreviewSeq) preview.innerHTML = r.html || '';
-    } catch (err2) {
-      if (seq === mdPreviewSeq && err2.message !== 'unauthorized') setMsg('appMsg', '预览失败：' + err2.message, 'bad');
-    }
-  }, 250);
-});
-
 $('appList').addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-act]');
   if (!btn) return;
@@ -1048,29 +996,6 @@ $('appList').addEventListener('click', async (e) => {
   const act = btn.dataset.act;
   if (act === 'copy-page' || act === 'copy-dl' || act === 'copy-file') {
     return copyText(btn.dataset.url, act === 'copy-page' ? '下载页链接' : '下载直链');
-  }
-  if (act === 'save-edit') {
-    const edit = card.querySelector('.app-edit');
-    const body = {
-      name: edit.querySelector('.edit-name').value.trim(),
-      slug: edit.querySelector('.edit-slug').value.trim(),
-      homepage: edit.querySelector('.edit-homepage').value.trim(),
-      summary: edit.querySelector('.edit-summary').value.trim(),
-      description: edit.querySelector('.edit-description').value,
-    };
-    if (!body.name) return setMsg('appMsg', '软件名称不能为空', 'bad');
-    try {
-      await api('/admin/apps/' + app.id, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      setMsg('appMsg', '已保存', 'good');
-      await loadApps();
-    } catch (err2) {
-      setMsg('appMsg', err2.message, 'bad');
-    }
-    return;
   }
   if (act === 'delete-app') {
     if (!confirm(`删除软件「${app.name}」？所有版本的安装包和文件都会一起删掉。`)) return;

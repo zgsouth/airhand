@@ -405,38 +405,10 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
     res.json(rows.map((r) => adminJson(r, origin)));
   });
 
-  // 管理台编辑详细介绍时的实时预览：Markdown → HTML，渲染和过滤规则与公开下载页完全一致
-  app.post('/admin/markdown', authMiddleware, (req, res) => {
-    const text = String((req.body || {}).text ?? '').slice(0, MAX_TEXT);
-    res.json({ html: md.render(text) });
-  });
-
   // 管理台上传：和脚本接口走同一套逻辑，不限制来源（已经过 Bearer 鉴权）
+  // 软件信息没有单独的编辑接口：相同 slug（或同名）重新上传即可更新简介/介绍/官网并追加版本，
+  // 同一版本号重传则替换旧安装包。
   app.post('/admin/apps', authMiddleware, upload.single('file'), receiveUpload);
-
-  app.put('/admin/apps/:id', authMiddleware, (req, res) => {
-    const id = Number(req.params.id);
-    const row = findApp('id', id);
-    if (!row) return res.status(404).json({ error: 'app not found' });
-    const body = req.body || {};
-    const has = (k) => Object.prototype.hasOwnProperty.call(body, k);
-    const name = has('name') ? String(body.name || '').trim().slice(0, 120) : row.name;
-    if (!name) return res.status(400).json({ error: 'name 不能为空' });
-    const slugRes = resolveSlug(has('slug') ? body.slug : row.slug, name);
-    if (!slugRes.ok) return res.status(400).json({ error: slugRes.error });
-    const clash = findApp('slug', slugRes.slug);
-    if (clash && clash.id !== id) return res.status(409).json({ error: `slug「${slugRes.slug}」已被其它软件使用` });
-    db.prepare('UPDATE apps SET slug = ?, name = ?, summary = ?, description = ?, homepage = ?, updated_at = ? WHERE id = ?').run(
-      slugRes.slug,
-      name,
-      has('summary') ? String(body.summary ?? '').slice(0, 500) : row.summary,
-      has('description') ? String(body.description ?? '').slice(0, MAX_TEXT) : row.description,
-      has('homepage') ? safeHomepage(body.homepage) : row.homepage,
-      Date.now(),
-      id,
-    );
-    res.json(adminJson(findApp('id', id), originOf(req)));
-  });
 
   app.delete('/admin/apps/:id', authMiddleware, (req, res) => {
     const id = Number(req.params.id);
