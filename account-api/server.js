@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // ---------- 配置 ----------
-const VERSION = '0.3.2';
+const VERSION = '0.3.3';
 const PORT = Number(process.env.PORT || 8080);
 const DB_PATH = process.env.DB_PATH || '/data/account.db';
 const AUTH_USERNAME = process.env.AUTH_USERNAME;
@@ -298,6 +298,10 @@ app.get('/healthz', (req, res) => res.json({ ok: true, version: VERSION }));
 // 安装包托管在这台服务上，客户端「设置 → 更新」手动检查时来这里查最新版。
 // /release/* 不鉴权：还没登录的客户端也要能查更新；/admin/* 全部要登录。
 require('./releases')(app, { db, authMiddleware });
+
+// ---------- 自研 macOS 软件托管 ----------
+// 和 Airhand 的更新机制无关：管理台上传、生成下载页/直链，POST /apps/upload 给脚本一次传完所有信息。
+require('./apps')(app, { db, authMiddleware });
 
 // 管理台：一个静态页，登录后顶部切「设备管理 / 发布管理」，两套接口共用同一个 token
 app.get('/admin', (req, res) => {

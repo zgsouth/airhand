@@ -8,13 +8,13 @@
 #
 # 端口：4433/udp 是中转服务器，4434 是账号 + 更新服务（容器里的 8080）。
 #   * 客户端登录页、GitHub secret AIRHAND_ACCOUNT_API 填 http://192.168.110.176:4434
-#   * 管理台（设备管理 / 发布管理）：http://192.168.110.176:4434/
+#   * 管理台（设备管理 / 发布管理 / 更新策略 / 软件管理）：http://192.168.110.176:4434/
 #
 # 两个镜像要先在能构建的机器上做好（或在这台 NAS 的终端里构建），compose 只负责跑：
 #   docker build -f server/Dockerfile -t airhand-server:0.4.6 .
-#   docker build -t account-api:0.3.2 ./account-api
+#   docker build -t account-api:0.3.3 ./account-api
 # 构建机上做好后导出来，在 NAS 上导入：
-#   docker save airhand-server:0.4.6 account-api:0.3.2 -o airhand-images.tar
+#   docker save airhand-server:0.4.6 account-api:0.3.3 -o airhand-images.tar
 #   docker load -i airhand-images.tar
 
 version: "3.8"
@@ -41,14 +41,14 @@ services:
         max-file: "3"
 
   account-api:
-    image: account-api:0.3.2
+    image: account-api:0.3.3
     container_name: account-api
     restart: unless-stopped
     ports:
       # NAS 的 4434 → 容器的 8080。4434 被占用就换一个，客户端和管理台地址跟着改。
       - "4434:8080"
     volumes:
-      # account.db + releases/ 里的安装包。备份就是拷这个目录（和下面两个密钥一起备份）
+      # account.db + releases/ 安装包 + apps/ 自研软件包。备份就是拷这个目录（和下面两个密钥一起备份）
       - ./account-data:/data
     environment:
       # ---- 管理台 + 客户端登录：同一个账号 ----
@@ -61,6 +61,8 @@ services:
       DB_PATH: "/data/account.db"
       # 安装包目录（和 SQLite 同一个卷）
       RELEASES_DIR: "/data/releases"
+      # 自研 macOS 软件包目录（和 SQLite 同一个卷）
+      APPS_DIR: "/data/apps"
       # 通过域名/反代访问时填完整地址，管理接口返回的下载链接会用它
       # PUBLIC_BASE_URL: "https://airhand.example.com"
     logging:

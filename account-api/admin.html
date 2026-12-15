@@ -126,6 +126,27 @@
   }
   .tabs button.on { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
   .tabs .count { font-size: 12px; color: var(--dim); margin-left: 4px; }
+  /* 软件管理：一张软件一张卡片，版本列表 + 内联编辑 */
+  .app-card { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-top: 12px; background: #fff; }
+  .app-card:first-child { margin-top: 12px; }
+  .app-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; justify-content: space-between; }
+  .app-title { font-size: 15px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .app-title .slug { font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--dim); font-weight: 400; }
+  .app-summary { color: var(--dim); font-size: 13px; margin-top: 3px; }
+  .app-desc { white-space: pre-wrap; word-break: break-word; font-size: 13px; color: #2b3446; margin-top: 10px;
+    padding: 10px 12px; background: #fafbfe; border-radius: 8px; border: 1px solid #eef1f6; }
+  .app-meta { color: var(--dim); font-size: 12px; margin-top: 6px; }
+  .app-meta a { color: var(--brand); text-decoration: none; }
+  .app-ops { display: flex; flex-wrap: wrap; gap: 6px; }
+  .app-ops .mini-btn + .mini-btn { margin-left: 0; }
+  .app-files { margin-top: 12px; border-top: 1px solid #f0f3f8; }
+  .app-files th { padding: 8px 8px 6px; font-size: 12px; }
+  .app-files td { padding: 8px; font-size: 13px; border-bottom: 1px solid #f4f6fa; }
+  .app-files tr:last-child td { border-bottom: 0; }
+  .app-files .mini-btn { font-size: 12px; padding: 2px 8px; }
+  .app-files a.small-link { color: var(--brand); text-decoration: none; font-size: 12px; margin: 0 4px; }
+  .app-edit { margin-top: 12px; padding: 12px; border: 1px dashed #cbd6e8; border-radius: 10px; background: #fafcff; }
+  .app-file-notes { color: var(--dim); font-size: 12px; white-space: pre-wrap; max-width: 260px; }
   .login-wrap { max-width: 380px; margin: 60px auto 0; }
   .empty { color: var(--dim); text-align: center; padding: 28px 0; }
 </style>
@@ -155,6 +176,7 @@
       <button id="tabDevices" class="on">设备管理<span class="count" id="devCount"></span></button>
       <button id="tabReleases">发布管理<span class="count" id="relCount"></span></button>
       <button id="tabPolicy">更新策略</button>
+      <button id="tabApps">软件管理<span class="count" id="appsCount"></span></button>
     </nav>
 
     <!-- 设备 -->
@@ -240,6 +262,39 @@
         </p>
       </div>
     </section>
+
+    <!-- 软件管理：自研 macOS 软件托管，和 Airhand 更新无关 -->
+    <section id="apps" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">上传 macOS 软件</h2>
+          <span class="hint">相同标识会更新简介并追加版本；同版本号重传会替换旧文件</span>
+        </div>
+        <div class="grid" style="margin-top:14px">
+          <div><label>软件名称</label><input id="appName" type="text" placeholder="例如 MyTool" /></div>
+          <div><label>标识 slug（可选，下载链接里用）</label><input id="appSlug" type="text" placeholder="留空自动生成，如 mytool" /></div>
+          <div><label>版本号（可选）</label><input id="appVersion" type="text" placeholder="1.0.0" /></div>
+          <div><label>官网（可选）</label><input id="appHomepage" type="text" placeholder="https://..." /></div>
+          <div style="grid-column:1/-1"><label>一句话简介</label><input id="appSummary" type="text" placeholder="显示在标题下方" /></div>
+          <div style="grid-column:1/-1"><label>详细介绍</label><textarea id="appDescription" placeholder="软件的用途、功能、注意事项……"></textarea></div>
+          <div style="grid-column:1/-1"><label>这个版本的说明（可选）</label><textarea id="appNotes" style="min-height:56px" placeholder="这一版改了什么"></textarea></div>
+          <div style="grid-column:1/-1"><label>安装包（.dmg / .zip / .pkg 都行）</label><input id="appFile" type="file" /></div>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="primary" id="appUploadBtn">上传并生成下载链接</button>
+          <span class="msg" id="appUploadMsg" style="margin:0"></span>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">已上传的软件</h2>
+          <button id="appReload">刷新</button>
+        </div>
+        <div id="appList"></div>
+        <div class="msg" id="appMsg"></div>
+      </div>
+    </section>
   </section>
 </main>
 
@@ -251,6 +306,7 @@ let token = localStorage.getItem(TOKEN_KEY) || '';
 let devices = [];
 let releases = [];
 let policies = [];
+let apps = [];
 let tab = 'devices';
 
 const PLATFORM_LABEL = { windows: 'Windows', android: 'Android', macos: 'macOS' };
@@ -283,6 +339,7 @@ function logout(note) {
   localStorage.removeItem(USER_KEY);
   devices = [];
   releases = [];
+  apps = [];
   show('panel', false);
   show('login', true);
   show('logoutBtn', false);
@@ -325,6 +382,7 @@ function enterPanel() {
   void loadDevices();
   void loadReleases();
   void loadPolicy();
+  void loadApps();
 }
 
 function selectTab(next) {
@@ -332,9 +390,12 @@ function selectTab(next) {
   $('tabDevices').classList.toggle('on', next === 'devices');
   $('tabReleases').classList.toggle('on', next === 'releases');
   $('tabPolicy').classList.toggle('on', next === 'policy');
+  $('tabApps').classList.toggle('on', next === 'apps');
   show('devices', next === 'devices');
   show('releases', next === 'releases');
   show('policy', next === 'policy');
+  show('apps', next === 'apps');
+  if (next === 'apps') void loadApps();
 }
 
 // ---------- 设备 ----------
@@ -516,7 +577,7 @@ function fmtSize(n) {
 }
 
 function esc(s) {
-  return String(s || '').replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]);
+  return String(s || '').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
 function renderReleases() {
@@ -674,6 +735,210 @@ async function loadPolicy() {
     if (e.message !== 'unauthorized') setMsg('policyMsg', e.message, 'bad');
   }
 }
+
+
+// ---------- 软件管理（自研 macOS 软件） ----------
+function appUrl(a, path) {
+  const url = a && path === 'page'
+    ? (a.page_url || location.origin + a.page_path)
+    : (a && (a.download_url || (a.download_path ? location.origin + a.download_path : '')));
+  return url || '';
+}
+
+async function copyText(text, label) {
+  if (!text) return setMsg('appMsg', '还没有下载链接', 'bad');
+  try {
+    await navigator.clipboard.writeText(text);
+    setMsg('appMsg', `已复制${label}：${text}`, 'good');
+  } catch {
+    window.prompt(`复制${label}：`, text);
+  }
+}
+
+function appFileUrl(a, f) {
+  return /^https?:\/\//i.test(f.download_url || '') ? f.download_url : location.origin + f.download_path;
+}
+
+function renderApps() {
+  const box = $('appList');
+  $('appsCount').textContent = apps.length ? ` (${apps.length})` : '';
+  box.innerHTML = '';
+  if (!apps.length) {
+    box.innerHTML = '<div class="empty">还没有上传过软件</div>';
+    return;
+  }
+  for (const a of apps) {
+    const pageUrl = appUrl(a, 'page');
+    const dlUrl = a.download_url || '';
+    const card = document.createElement('div');
+    card.className = 'app-card';
+    card.dataset.id = String(a.id);
+    const files = a.files || [];
+    const versionRows = files.length
+      ? files.map((f) => `<tr>
+          <td>${f.version ? 'v' + esc(f.version) : '未标版本'}${f.notes ? `<div class="app-file-notes">${esc(f.notes)}</div>` : ''}</td>
+          <td class="ellipsis" title="${esc(f.filename)}">${esc(f.filename)}</td>
+          <td style="white-space:nowrap">${fmtSize(f.size)}</td>
+          <td class="dev-time">${fmtTime(f.created_at)}</td>
+          <td>${f.downloads || 0}</td>
+          <td style="white-space:nowrap;text-align:right">
+            <button class="mini-btn" data-act="copy-file" data-url="${esc(appFileUrl(a, f))}">复制直链</button>
+            <a class="small-link" href="${esc(f.download_path)}" target="_blank" rel="noopener">打开</a>
+            <button class="mini-btn danger" data-act="delete-file" data-file="${f.id}">删除</button>
+          </td>
+        </tr>`).join('')
+      : '<tr><td colspan="6" class="empty" style="padding:16px 0">还没有安装包</td></tr>';
+    card.innerHTML = `
+      <div class="app-head">
+        <div>
+          <div class="app-title">${esc(a.name)} <span class="slug">/${esc(a.slug)}</span>${a.latest && a.latest.version ? ` <span class="pill on">v${esc(a.latest.version)}</span>` : ''}</div>
+          ${a.summary ? `<div class="app-summary">${esc(a.summary)}</div>` : ''}
+        </div>
+        <div class="app-ops">
+          <button class="mini-btn" data-act="copy-page" data-url="${esc(pageUrl)}">复制下载页</button>
+          <button class="mini-btn" data-act="copy-dl" data-url="${esc(dlUrl)}" ${dlUrl ? '' : 'disabled'}>复制直链</button>
+          <button class="mini-btn" data-act="edit">编辑信息</button>
+          <button class="mini-btn danger" data-act="delete-app">删除软件</button>
+        </div>
+      </div>
+      ${a.description ? `<div class="app-desc">${esc(a.description)}</div>` : ''}
+      ${a.homepage ? `<div class="app-meta">官网：<a href="${esc(a.homepage)}" target="_blank" rel="noopener">${esc(a.homepage)}</a></div>` : ''}
+      <div class="app-meta">下载页：<a href="${esc(a.page_path)}" target="_blank" rel="noopener">${esc(pageUrl)}</a></div>
+      <table class="app-files">
+        <thead><tr><th>版本</th><th>文件</th><th>大小</th><th>上传时间</th><th>下载</th><th></th></tr></thead>
+        <tbody>${versionRows}</tbody>
+      </table>
+      <div class="app-edit hidden">
+        <div class="grid">
+          <div><label>软件名称</label><input class="edit-name" type="text" value="${esc(a.name)}" /></div>
+          <div><label>标识 slug</label><input class="edit-slug" type="text" value="${esc(a.slug)}" /></div>
+          <div><label>官网</label><input class="edit-homepage" type="text" value="${esc(a.homepage || '')}" placeholder="https://..." /></div>
+          <div><label>一句话简介</label><input class="edit-summary" type="text" value="${esc(a.summary || '')}" /></div>
+          <div style="grid-column:1/-1"><label>详细介绍</label><textarea class="edit-description" style="min-height:88px">${esc(a.description || '')}</textarea></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="primary" data-act="save-edit">保存</button>
+          <button data-act="cancel-edit">取消</button>
+        </div>
+      </div>`;
+    box.append(card);
+  }
+}
+
+async function loadApps() {
+  try {
+    const list = await api('/admin/apps');
+    apps = Array.isArray(list) ? list : [];
+    renderApps();
+  } catch (e) {
+    if (e.message !== 'unauthorized') setMsg('appMsg', e.message, 'bad');
+  }
+}
+
+async function uploadApp() {
+  const file = $('appFile').files[0];
+  if (!file) return setMsg('appUploadMsg', '先选一个安装包', 'bad');
+  if (!$('appName').value.trim()) return setMsg('appUploadMsg', '填一下软件名称', 'bad');
+  const fd = new FormData();
+  fd.append('name', $('appName').value.trim());
+  fd.append('slug', $('appSlug').value.trim());
+  fd.append('version', $('appVersion').value.trim());
+  fd.append('homepage', $('appHomepage').value.trim());
+  fd.append('summary', $('appSummary').value.trim());
+  fd.append('description', $('appDescription').value);
+  fd.append('notes', $('appNotes').value);
+  fd.append('file', file);
+  $('appUploadBtn').disabled = true;
+  setMsg('appUploadMsg', '上传中…（大包要一会儿，别关页面）');
+  try {
+    const r = await api('/admin/apps', { method: 'POST', body: fd });
+    const link = appUrl(r, 'page');
+    setMsg('appUploadMsg', `已上传 ${r.name}${r.latest && r.latest.version ? ' v' + r.latest.version : ''}，下载页：${link}`, 'good');
+    $('appName').value = '';
+    $('appSlug').value = '';
+    $('appVersion').value = '';
+    $('appHomepage').value = '';
+    $('appSummary').value = '';
+    $('appDescription').value = '';
+    $('appNotes').value = '';
+    $('appFile').value = '';
+    await loadApps();
+  } catch (e) {
+    setMsg('appUploadMsg', e.message, 'bad');
+  } finally {
+    $('appUploadBtn').disabled = false;
+  }
+}
+
+$('appList').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const card = btn.closest('.app-card');
+  const app = apps.find((a) => a.id === Number(card && card.dataset.id));
+  if (!app) return;
+  const act = btn.dataset.act;
+  if (act === 'copy-page' || act === 'copy-dl' || act === 'copy-file') {
+    return copyText(btn.dataset.url, act === 'copy-page' ? '下载页链接' : '下载直链');
+  }
+  if (act === 'edit') {
+    card.querySelector('.app-edit').classList.toggle('hidden');
+    return;
+  }
+  if (act === 'cancel-edit') {
+    card.querySelector('.app-edit').classList.add('hidden');
+    return;
+  }
+  if (act === 'save-edit') {
+    const edit = card.querySelector('.app-edit');
+    const body = {
+      name: edit.querySelector('.edit-name').value.trim(),
+      slug: edit.querySelector('.edit-slug').value.trim(),
+      homepage: edit.querySelector('.edit-homepage').value.trim(),
+      summary: edit.querySelector('.edit-summary').value.trim(),
+      description: edit.querySelector('.edit-description').value,
+    };
+    if (!body.name) return setMsg('appMsg', '软件名称不能为空', 'bad');
+    try {
+      await api('/admin/apps/' + app.id, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      setMsg('appMsg', '已保存', 'good');
+      await loadApps();
+    } catch (err2) {
+      setMsg('appMsg', err2.message, 'bad');
+    }
+    return;
+  }
+  if (act === 'delete-app') {
+    if (!confirm(`删除软件「${app.name}」？所有版本的安装包和文件都会一起删掉。`)) return;
+    try {
+      await api('/admin/apps/' + app.id, { method: 'DELETE' });
+      setMsg('appMsg', '已删除软件', 'good');
+      await loadApps();
+    } catch (err2) {
+      setMsg('appMsg', err2.message, 'bad');
+    }
+    return;
+  }
+  if (act === 'delete-file') {
+    const fileId = Number(btn.dataset.file);
+    const f = (app.files || []).find((x) => x.id === fileId);
+    if (!confirm(`删除 ${app.name}${f && f.version ? ' v' + f.version : ''} 的安装包？文件会一起删掉。`)) return;
+    try {
+      await api(`/admin/apps/${app.id}/files/${fileId}`, { method: 'DELETE' });
+      setMsg('appMsg', '已删除该版本', 'good');
+      await loadApps();
+    } catch (err2) {
+      setMsg('appMsg', err2.message, 'bad');
+    }
+  }
+});
+
+$('tabApps').onclick = () => selectTab('apps');
+$('appReload').onclick = loadApps;
+$('appUploadBtn').onclick = uploadApp;
 
 // ---------- 绑定 ----------
 $('loginBtn').onclick = login;

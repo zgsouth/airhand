@@ -148,10 +148,12 @@ account-api ── releases 表（platform / channel / version / build / sha256 
 管理台（连 NAS 的局域网里打开 `http://<NAS>:<端口>/` 或 `/admin`）：
 
 - **一个登录入口**，用户名 / 密码就是 account-api 的 `AUTH_USERNAME` / `AUTH_PASSWORD`（在 docker-compose 里配）；
-- 登录后顶部两个标签页：
+- 登录后顶部四个标签页：
   - **设备管理**：同账号登记过的设备（名字、备注名、控制码、最后登记时间），可以改备注名、复制控制码、删除记录
     （那台电脑还活着的话，下一次 45 秒心跳会把它重新登记回来）；
-  - **发布管理**：上传安装包 → 填版本和说明 → 发布 / 撤回 / 删除。
+  - **发布管理**：上传安装包 → 填版本和说明 → 发布 / 撤回 / 删除；
+  - **更新策略**：每个平台一行，配置自动检查与最低可用版本（见下文）；
+  - **软件管理**：托管自研 macOS 小工具，上传安装包自动生成下载页和下载直链（见下文）。
 
 发布一个版本：
 
@@ -164,7 +166,7 @@ macOS 可以直接用构建脚本发布：`./scripts/build-macos.sh` 打完 dmg 
 
 自动发布需要配置的东西：
 
-1. **account-api 要升级到 0.3.2 或更新的镜像**（旧镜像没有 `POST /release/publish/macos` 这个接口）；
+1. **account-api 要升级到 0.3.3 或更新的镜像**（`POST /release/publish/macos` 是 0.3.2 加的，软件管理是 0.3.3 加的）；
 2. **Mac 和 NAS 在同一个 `192.168.*` 局域网里**，并且直接访问 account-api 端口（不要经过反向代理，
    否则服务端看到的是代理地址而不是你的 Mac，会返回 403）；
 3. **仓库根目录的 `.build-env` 里配好账号服务地址**（发布和客户端预填登录地址共用这一项）：
@@ -221,6 +223,28 @@ macOS 可以直接用构建脚本发布：`./scripts/build-macos.sh` 打完 dmg 
     脚本日志在 `$TMPDIR/airhand-update.log`（`tail -40 $TMPDIR/airhand-update.log`）；
     没有写权限时退化成打开 dmg 让你手动拖；
   - **iOS**：不做（未签名 IPA 必须重签，客户端装不了自己）。
+
+### 软件管理（自研软件托管）
+
+和 Airhand 自身的更新机制无关，专门托管自己开发的 macOS 小工具。管理台「软件管理」里上传
+名称、slug、版本、官网、一句话简介、详细介绍、版本说明和安装包，服务端自动生成：
+
+- 公开下载页：`http://<NAS>:<端口>/app/<slug>`（简介、详细介绍、版本列表、每个版本的下载链接）
+- 最新版直链：`http://<NAS>:<端口>/app/<slug>/download`（支持 Range）
+- 软件列表 JSON：`http://<NAS>:<端口>/apps`
+
+脚本可以直接调用 `POST /apps/upload` 一次传完所有信息（不需要登录，只允许 `192.168.*` 局域网直连）：
+
+```bash
+curl -X POST http://192.168.110.176:8080/apps/upload \
+  -F file=@MyTool-1.0.0.dmg -F name='MyTool' -F slug=mytool -F version=1.0.0 \
+  -F homepage='https://example.com/mytool' -F summary='一句话简介' \
+  -F description='详细介绍' -F notes='1.0.0 更新说明'
+```
+
+规则：`slug` 不填按名字自动生成；同名再次上传复用同一个软件记录；同一版本号重传替换旧文件；
+文件存在 `/data/apps`（`APPS_DIR`），下载链接默认按请求的 Host 生成，反代/域名访问时配 `PUBLIC_BASE_URL`。
+管理台可以对软件改信息、删某个版本、删整个软件。
 
 ### 设备备注名
 

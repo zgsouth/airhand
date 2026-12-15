@@ -4,11 +4,11 @@
 #   docker compose -f docker-compose.yaml up -d
 # 需要两个镜像（本仓库自己构建，不是 ghcr 上的上游镜像）：
 #   docker build -f server/Dockerfile -t airhand-server:0.4.6 .
-#   docker build -t account-api:0.3.2 ./account-api
+#   docker build -t account-api:0.3.3 ./account-api
 #
 # 目录结构（都在本文件旁边）：
 #   data/           中转服务器的自签证书 + SQLite（固定控制码）。**不能删**
-#   account-data/   账号服务的 SQLite + releases/ 里存的安装包。**备份额度要够，包越来越大**
+#   account-data/   账号服务的 SQLite + releases/ 安装包 + apps/ 自研软件包。**备份额度要够，包越来越大**
 #
 # Linux 宿主机上先把 UDP 缓冲区调大（容器里改不了，见 docs/deploy.zh-CN.md）：
 #   sudo sysctl -w net.core.rmem_max=8388608 net.core.wmem_max=8388608
@@ -32,9 +32,9 @@ services:
       AIRHAND_MAX_SESSIONS: ${AIRHAND_MAX_SESSIONS:-4}
 
   # ===== 账号服务 + 更新服务：HTTP，客户端和管理台都连它 =====
-  # 管理台：http://<NAS>:8080/（登录后切「设备管理 / 发布管理」）
+  # 管理台：http://<NAS>:8080/（登录后切「设备管理 / 发布管理 / 更新策略 / 软件管理」）
   account-api:
-    image: account-api:0.3.2
+    image: account-api:0.3.3
     container_name: account-api
     restart: unless-stopped
     ports:
@@ -53,5 +53,7 @@ services:
       DB_PATH: /data/account.db
       # 安装包目录（和 SQLite 同一个卷）
       RELEASES_DIR: /data/releases
+      # 自研 macOS 软件包目录（和 SQLite 同一个卷）
+      APPS_DIR: /data/apps
       # 如果通过域名/反代访问，填完整地址，管理接口返回的下载链接会用它
       # PUBLIC_BASE_URL: https://airhand.example.com
