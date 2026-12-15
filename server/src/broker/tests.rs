@@ -1844,7 +1844,7 @@ async fn controller_service_gets_audio_over_datagrams() {
     drop(session);
 }
 
-/// 剪贴板里的文件经过中转，两个方向：被控端复制、控制端（网页版那样由界面取）粘贴；控制端复制、被控端粘贴。
+/// 剪贴板里的文件经过中转，两个方向：被控端复制、控制端（由界面取）粘贴；控制端复制、被控端粘贴。
 /// 控制端刚公告了文件时，之后的输入等被控端放好了才发；一次粘贴超过中转的上限时读不了，控制端的界面知道为什么
 #[tokio::test]
 async fn clipboard_files_cross_the_relay_both_ways() {

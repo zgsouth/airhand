@@ -173,7 +173,6 @@ ci: build all platforms when a tag is pushed
   | `windows`、`macos`、`linux` | 只和这个系统有关的桌面端代码（被控端或控制端） |
   | `android`、`ios` | Android / iOS 应用 |
   | `client` | 桌面客户端整体（`client/`）：界面、控制台、跨平台的被控端和控制端代码 |
-  | `web` | 网页控制台服务（`web/`） |
   | `server` | 中转服务器（`server/`） |
   | `proto`、`link`、`mobile` | `crates/airhand-proto`、`crates/airhand-link`、`crates/airhand-mobile` |
   | `clipboard`、`privacy`、`audio`、`video`、`input`、`update` | 跨平台的功能：剪贴板和复制文件、防窥模式、声音和麦克风、采集 / 编码 / 显示、键盘 / 鼠标 / 触控、自动更新 |

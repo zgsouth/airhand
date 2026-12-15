@@ -38,8 +38,8 @@ pub struct Session {
     pub uuid: String,
 }
 
-/// 登录态文件与置顶文件都在这里
-fn path_of(file: &str) -> Option<PathBuf> {
+/// 登录态文件、置顶文件与本机偏好文件都在这里（见 `prefs`）
+pub(crate) fn path_of(file: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     {
         // 配置在安装目录里（给所有用户安装时是 SYSTEM 的），用户的登录态放自己的 AppData
@@ -151,7 +151,7 @@ struct Raw {
 
 /// 写文件：先写临时文件再改名，写一半断电也不会留下半个 json。
 /// 权限 0600 / 目录 0700：和 config.toml 一样，只给本账户看
-fn write(path: &Path, text: &str) -> Result<()> {
+pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         #[cfg(unix)]
         {

@@ -1,7 +1,7 @@
 // 远程会话：输入采集 + 光标同步 + 自动重连；画面和声音在控制台的 Worker 里解码、绘制（见 console.ts）。
 //
 // 性能要点：
-// * 画面是被控端打好的媒体包，经 WebSocket 原样进到 Worker（桌面版和网页版一样，零 JSON），
+// * 画面是被控端打好的媒体包，经 WebSocket 原样进到 Worker（零 JSON），
 //   读一下头就把码流切片交给 VideoDecoder，画到 OffscreenCanvas 上：主线程忙的时候也不耽误；
 // * 鼠标三种模式（自动 / 桌面 / 游戏，见 input.ts），按设备记住：自动模式在被控端隐藏光标时（游戏里转视角等）
 //   改发相对移动并锁定本机指针；游戏模式一直这样，并让被控端把光标画进画面里（QualitySettings.drawCursor）；
@@ -116,7 +116,7 @@ const VIEW_LIMIT_DELAY_MS = 400;
 const MAX_RETRIES = 30;
 /** 等对方上线时，保险起见每隔这么久也试一次（正常情况下服务器会在对方上线时马上通知） */
 const WAIT_CHECK_MS = 60_000;
-/** 没连上服务器（网页版还有控制端服务）时多久试一次；连上时马上会试（serverConnected） */
+/** 没连上服务器（或控制端服务）时多久试一次；连上时马上会试（serverConnected） */
 const NO_SERVER_RETRY_MS = 5_000;
 /**
  * 服务器的明确回答：自动重试只会被当成在猜控制码。
@@ -128,7 +128,7 @@ const GIVE_UP = new Set<Problem["kind"]>([
   "hostKeyChanged", "pairingRequired", "pairingFailed", "pairingUnavailable", "peerIncompatible",
   "applicationUnavailable", "extensionUnavailable",
 ]);
-/** 与服务器（网页版还有控制端服务）的连接断了：等重新连上再试，不计入重试次数 */
+/** 与服务器（或控制端服务）的连接断了：等重新连上再试，不计入重试次数 */
 const NO_SERVER = new Set<Problem["kind"]>(["notConnected", "serverLost", "serverUnreachable", "consoleLost"]);
 /** 只是建议的提示：不盖住别的提示，关掉过就不再提示 */
 type TipKind = "awdl" | "windowsToGo";
@@ -225,7 +225,7 @@ export class RemoteSession implements GamepadTarget {
   gamepadDetail: string | null = null;
   /** 把本机的手柄插到对方电脑上（用户开关，默认开；实际只在正在操作的会话上） */
   gamepadEnabled = true;
-  /** 对方复制的文件（网页版：等用户点下载，见 files.ts）；没有时为 null */
+  /** 对方复制的文件（等用户点下载，见 files.ts）；没有时为 null */
   remoteFiles: { clip: number; items: FileEntry[] } | null = null;
   /** 正在把对方复制的文件取下来：已经取了多少、一共多少（字节） */
   download: { done: number; total: number } | null = null;
@@ -446,14 +446,7 @@ export class RemoteSession implements GamepadTarget {
       this.emit();
       this.onInputSettingsChange?.(this);
     };
-    // 网页版：在画面上按粘贴键时，浏览器给的剪贴板里有这里复制的文件就先公告给对方（见 files.ts），粘贴键随后才发。
-    // 桌面版的本机剪贴板由 Rust 端自己同步
-    if (api.kind === "web") {
-      input.onPaste = (e) => {
-        const files = LocalFiles.fromDataTransfer(e.clipboardData);
-        if (files && this.offerFiles(files)) e.preventDefault();
-      };
-    }
+    // 本机剪贴板由 Rust 端自己同步（见 src-tauri/src/clipboard）
     return input;
   }
 

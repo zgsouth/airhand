@@ -729,8 +729,9 @@ test("控制台最小化时暂停视频，不切换前台会话；恢复到总�
   const source = fs.readFileSync(new URL("../src/lib/store.ts", import.meta.url), "utf8")
     .replace(/^import[\s\S]*?from "[^"]+";\r?\n/gm, "");
   const store = vm.runInNewContext(stripTypeScriptTypes(source).replace(/\bexport\s+/g, "") + "\nstore", {
-    // 这个 fork 的 store 从账号服务读默认地址（upstream 没有账号模块）
+    // 这个 fork 的 store 从账号服务读默认地址（upstream 没有账号模块），本机偏好从 prefs.ts 读
     DEFAULT_PRESET: "balanced", TOOLBAR_EDGES: [], ENHANCE_LEVELS: [], SCROLL_STYLES: [], baseUrl: () => "",
+    getPref: () => null, setPref: () => {},
   });
   const a = sessionHarness(), b = sessionHarness();
   const settings = Object.freeze({ fps: 120, bitrateKbps: 10000, maxShort: 0, adaptive: true, codec: "h265" });

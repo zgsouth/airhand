@@ -26,6 +26,7 @@ import { ConnectionAttempt } from "./connection-attempt";
 import { chunks, cut } from "./term-text";
 import { t } from "./i18n";
 import { OS } from "./platform";
+import { getPref, setPref } from "./prefs";
 import type { SessionState } from "./session";
 
 /** 连不上服务器时多久试一次（连上时马上试，见 serverConnected） */
@@ -62,15 +63,11 @@ export type TermState = "opening" | "choosing" | "open" | "exited" | "failed";
 let nextId = 1;
 
 function loadFontSize(): number {
-  try {
-    const v = Number(globalThis.localStorage?.getItem(FONT_KEY));
-    return (FONT_SIZES as readonly number[]).includes(v) ? v : DEFAULT_FONT;
-  } catch {
-    return DEFAULT_FONT;
-  }
+  const v = Number(getPref(FONT_KEY));
+  return (FONT_SIZES as readonly number[]).includes(v) ? v : DEFAULT_FONT;
 }
 
-/** 复制文字：浏览器不给剪贴板接口（网页版不是 HTTPS）时用老办法 */
+/** 复制文字：拿不到剪贴板接口时用老办法 */
 async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
@@ -677,11 +674,7 @@ export class TerminalSession {
     if (!(FONT_SIZES as readonly number[]).includes(size) || size === this.fontSize) return;
     this.fontSize = size;
     this.term.options.fontSize = size;
-    try {
-      globalThis.localStorage?.setItem(FONT_KEY, String(size));
-    } catch {
-      // 存不了：只在这次有效
-    }
+    setPref(FONT_KEY, String(size));
     this.refit();
     this.emit();
   }

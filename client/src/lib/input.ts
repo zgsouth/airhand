@@ -165,8 +165,8 @@ export class RemoteInput {
   onMouseMode: ((mode: MouseMode) => void) | null = null;
   allowGame = true;
   /**
-   * 粘贴键先让浏览器触发 paste 事件（网页版：里面可能有这里复制的文件，见 files.ts），这个键等它处理完再发。
-   * 不设置时粘贴键和别的键一样直接发（桌面版的剪贴板由 Rust 端自己同步）
+   * 粘贴键先让页面触发 paste 事件，这个键等它处理完再发。
+   * 不设置时粘贴键和别的键一样直接发（本机的剪贴板由 Rust 端自己同步）
    */
   onPaste: ((e: ClipboardEvent) => void) | null = null;
   /** 让对方释放了所有按键（对方也把手柄放回了原位）：会话据此把手柄现在的样子重新发一遍（见 gamepad.ts） */

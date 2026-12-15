@@ -1,13 +1,12 @@
 import { useLayoutEffect, useState } from "react";
-import { api } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { pageFullscreen, SHORTCUT_MODES, type ShortcutStatus } from "../lib/keyboard-lock";
 import { OS } from "../lib/platform";
 import type { RemoteSession } from "../lib/session";
 import { IconKeyboard, IconWarn } from "./Icons";
 
-// 只有 Windows 桌面版的 WebView2 能在保持原窗口大小的同时进入网页全屏并锁定键盘。
-const WINDOWED = api.kind === "desktop" && OS === "win";
+// 只有 Windows 的 WebView2 能在保持原窗口大小的同时进入网页全屏并锁定键盘。
+const WINDOWED = OS === "win";
 
 export function ShortcutPicker({ s }: { s: RemoteSession }) {
   const t = useT();

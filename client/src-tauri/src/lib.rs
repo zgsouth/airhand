@@ -35,6 +35,7 @@ pub mod host;
 mod login_item;
 mod pointer;
 mod popout;
+mod prefs;
 mod single_instance;
 pub mod status;
 mod sysinfo;
@@ -257,6 +258,8 @@ fn show_console_window(app: &AppHandle) {
     }
     let app = app.clone();
     let theme = *app.state::<AppState>().theme.lock().unwrap();
+    // 本机偏好（悬浮条位置、画面增强、终端字号、忽略的版本……）：窗口是隐私模式，localStorage 不落盘
+    let prefs_json = serde_json::to_string(&prefs::load()).unwrap_or_else(|_| "{}".into());
     // Windows 上在主线程同步创建 WebView2 可能死锁，放到异步任务中创建
     tauri::async_runtime::spawn(async move {
         let handle = app.clone();
@@ -278,11 +281,12 @@ fn show_console_window(app: &AppHandle) {
         };
         let builder = builder
             .title(console_title())
-            // 首屏就用当前语言和外观（之后语言的切换通过 lang-changed 事件通知，外观由界面自己切换）
+            // 首屏就用当前语言、外观和本机偏好（之后语言的切换通过 lang-changed 事件通知，外观由界面自己切换）
             .initialization_script(format!(
-                "window.__AIRHAND_LANG__ = {:?}; window.__AIRHAND_THEME__ = {:?};",
+                "window.__AIRHAND_LANG__ = {:?}; window.__AIRHAND_THEME__ = {:?}; window.__AIRHAND_PREFS__ = {};",
                 i18n::current().code(),
-                theme.code()
+                theme.code(),
+                prefs_json
             ))
             .inner_size(1240.0, 820.0)
             .min_inner_size(780.0, 540.0)
@@ -1057,6 +1061,24 @@ async fn account_session_clear() -> Result<(), Problem> {
         .map_err(|e| Problem::failed(format!("{e:#}")))
 }
 
+/// 记下一项本机偏好（存 Rust 的 prefs.json，见 [`prefs`]）
+#[tauri::command]
+async fn prefs_set(key: String, value: String) -> Result<(), Problem> {
+    tauri::async_runtime::spawn_blocking(move || prefs::set(&key, &value))
+        .await
+        .map_err(Problem::failed)?
+        .map_err(|e| Problem::failed(format!("{e:#}")))
+}
+
+/// 删掉一项本机偏好
+#[tauri::command]
+async fn prefs_remove(key: String) -> Result<(), Problem> {
+    tauri::async_runtime::spawn_blocking(move || prefs::remove(&key))
+        .await
+        .map_err(Problem::failed)?
+        .map_err(|e| Problem::failed(format!("{e:#}")))
+}
+
 // ───────────────────────────── 入口 ─────────────────────────────
 
 pub fn run() {
@@ -1184,6 +1206,8 @@ pub fn run() {
             account_session_clear,
             account_pinned,
             account_pinned_save,
+            prefs_set,
+            prefs_remove,
             update::update_check,
             update::update_download,
             update::update_install,

@@ -1,9 +1,9 @@
 // 剪贴板里的文件（见 crates/airhand-link/src/files、console.rs 的"剪贴板里的文件"）：复制时只发清单，粘贴时才传。
 //
-// * 这里的文件（只有网页版：在画面上粘贴、拖到画面上；桌面版的本机剪贴板由 Rust 端自己同步）：
+// * 这里的文件（由界面公告，目前主流程的本机剪贴板由 Rust 端自己同步）：
 //   LocalFiles 记着它们（File、目录的 FileSystemDirectoryEntry），公告给被控端；被控端粘贴时控制端服务来问
 //   （fileList / fileRead，console.ts 转到这里），这里读出来答；
-// * 被控端复制的文件（clipboardFiles 事件，只有网页版）：用户点"下载"时才一个个取下来（download）。
+// * 被控端复制的文件（clipboardFiles 事件）：用户点"下载"时才一个个取下来（download）。
 //   Chromium 写进用户选的文件夹 / 文件（showDirectoryPicker / showSaveFilePicker，边取边写），
 //   别的浏览器在内存里拼成文件（几个文件、文件夹时打成 ZIP，不压缩）再交给浏览器下载。
 import type { Backend, FileEntry, FileError } from "./api";

@@ -12,7 +12,6 @@ import { closeTab, fmtCode, openSession, toggleFullscreen, watchLocalScreen } fr
 import { ORIENTATIONS } from "../lib/connection-form";
 import { api, MOUSE_MODES, type MouseMode, type Platform } from "../lib/api";
 import { type MsgKey, t, useT } from "../lib/i18n";
-import { LocalFiles } from "../lib/files";
 import { gamepads } from "../lib/gamepad";
 import { errorText, gamepadHint, noticeText, sessionStateText } from "../lib/messages";
 import { CODEC_LABEL } from "../lib/presets";
@@ -153,8 +152,6 @@ export function SessionView({ s }: { s: RemoteSession }) {
   // 这里接着的手柄（接上、拔掉时刷新）
   useSyncExternalStore(gamepads.subscribe, gamepads.getVersion);
   const pads = gamepads.pads;
-  /** 正在往画面上拖文件 */
-  const [dropping, setDropping] = useState(false);
   // 菜单关掉后键盘回到远程画面（例如按 Esc 关掉画质面板后接着打字）
   const closeMenu = useCallback(() => {
     setMenu(null);
@@ -515,10 +512,10 @@ export function SessionView({ s }: { s: RemoteSession }) {
                   <span>
                     {t("session.clipSync")}
                     <span className="muted small block">
-                      {t(api.kind === "web" ? "session.clipSyncHintWeb" : "session.clipSyncHint")}
+                      {t("session.clipSyncHint")}
                     </span>
                     <span className="muted small block">
-                      {t(api.kind === "web" ? "session.clipFilesHintWeb" : "session.clipFilesHint")}
+                      {t("session.clipFilesHint")}
                     </span>
                   </span>
                   <input
@@ -762,31 +759,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
         </div>
       </SessionToolbar>
 
-      <div
-        className={`stage ${dropping ? "dropping" : ""}`}
-        // 拖到画面上的文件（文件夹也行）：放进对方的剪贴板，在对方那里粘贴（见 files.ts）。桌面版的窗口里拖放由 Tauri 接管
-        onDragOver={(e) => {
-          if (api.kind !== "web" || !live || !e.dataTransfer.types.includes("Files")) return;
-          e.preventDefault();
-          if (!s.clipboardSync) {
-            e.dataTransfer.dropEffect = "none";
-            return;
-          }
-          e.dataTransfer.dropEffect = "copy";
-          if (!dropping) setDropping(true);
-        }}
-        onDragLeave={(e) => {
-          if (e.currentTarget === e.target) setDropping(false);
-        }}
-        onDrop={(e) => {
-          if (api.kind !== "web" || !live) return;
-          e.preventDefault();
-          setDropping(false);
-          if (!s.clipboardSync) return;
-          const files = LocalFiles.fromDataTransfer(e.dataTransfer);
-          if (files && s.offerFiles(files)) setToast(t("session.filesOffered"));
-        }}
-      >
+      <div className="stage">
         {live && s.extension && s.extensionState !== "on" ? <ExtensionStatus s={s} />
           : !s.application ? <CanvasHost s={s} interactive={live} /> : live && (
           !s.appWindow ? <ApplicationPicker s={s} /> : detachedApp ? <DetachedApplication s={s} /> : (
@@ -796,8 +769,6 @@ export function SessionView({ s }: { s: RemoteSession }) {
             </>
           )
         )}
-        {dropping && <div className="drop-hint">{t("session.dropFiles")}</div>}
-
         {!live && <SessionOverlay key={s.state} s={s} />}
 
         {notice && (

@@ -40,15 +40,14 @@ See [How it works → Video](docs/architecture.md#video) for details.
 - **[Privacy mode](docs/usage.md#privacy-mode)** (Windows, macOS): hides the desktop locally and by default blocks the host keyboard and mouse until you disconnect, optionally locking the screen first. Windows 10 2004 and later default to a privacy screen that preserves your monitor layout and supports a custom image. Physical display isolation is also available
 - **Fixed control codes**: they survive restarts, upgrades and even server restarts until you change them yourself
 - **One window for both directions**: the home page keeps the connection form alongside this computer's control code, pairing code and active controllers; light and dark appearance (or follow the system). Browser-style tabs control several computers at once, plus a multi-screen overview to watch them all. Computers you've connected to are saved and reconnect with one click; if one is offline, it connects as soon as it comes back
-- **Web console**: the controller can also run in Docker and be used from a browser, with nothing to install on the computer you control from
 - **View only**: watch and listen without sending input or syncing the clipboard. The session stays view-only across reconnects. [Details](docs/usage.md#controller)
-- **Remote app**: choose an open window on a Windows host and control it in its own local window from the desktop or web console, without streaming the desktop. [Details](docs/usage.md#remote-app)
+- **Remote app**: choose an open window on a Windows host and control it in its own local window from the desktop app, without streaming the desktop. [Details](docs/usage.md#remote-app)
 - **Remote terminal**: when you only want to run command-line programs such as `claude`, `codex` or `pi` on the other computer, open just a terminal there instead of the screen (Windows / macOS / Linux hosts, running as the signed-in user), from the desktop app or from a phone (Android / iOS): next to no bandwidth, and after a dropped connection you get the same terminal back with its programs still running. [Details](docs/usage.md#remote-terminal)
 - **Android**: control computers and phones from a phone as a trackpad or touchscreen, or share your own screen to get help (a device needs the pairing code shown on the phone the first time, and you're notified whenever one connects); watch on a TV with the remote
 - **iPhone / iPad**: the same remote control as on Android (trackpad / touch gestures, keyboard, mouse with pointer lock on iPad, game controls), or share the screen through the system screen broadcast (view only: iOS doesn't let apps be controlled)
 - **Audio**: the host's system audio plays on the controller (Opus + adaptive jitter buffer), with optional A/V sync for watching videos. The other way, the controller can send its microphone to meeting apps and voice typing on Windows, macOS 14.2+ and Linux (PipeWire) hosts, where it's the recording device **Airhand Microphone**: on Windows a virtual USB microphone plugged through [airhand-dock](https://github.com/sqlpxc/airhand-dock) and usbip-win2, like gamepads. [Details](docs/usage.md#microphone)
 - **USB keyboard and mouse** (Windows): hosts with usbip-win2 use [airhand-dock](https://github.com/sqlpxc/airhand-dock) to plug in a virtual USB keyboard and mouse. Ordinary remote control still works without the driver. [Details](docs/usage.md#windows-installation)
-- **Gamepads**: gamepads on the controller (desktop and web consoles, Android phones and TVs, iPhone / iPad) are plugged into Windows and Linux hosts as wired Xbox 360 controllers through [airhand-dock](https://github.com/sqlpxc/airhand-dock), so every game sees a real gamepad, and games make your gamepad vibrate. Game keys on phones can be an on-screen gamepad too. Windows hosts need the [usbip-win2](https://github.com/vadimgrn/usbip-win2) driver, which the Airhand installer includes and offers to install. [Details](docs/usage.md#gamepads)
+- **Gamepads**: gamepads on the controller (desktop, Android phones and TVs, iPhone / iPad) are plugged into Windows and Linux hosts as wired Xbox 360 controllers through [airhand-dock](https://github.com/sqlpxc/airhand-dock), so every game sees a real gamepad, and games make your gamepad vibrate. Game keys on phones can be an on-screen gamepad too. Windows hosts need the [usbip-win2](https://github.com/vadimgrn/usbip-win2) driver, which the Airhand installer includes and offers to install. [Details](docs/usage.md#gamepads)
 - **Handy tools**: two-way clipboard sync (text, images between desktop apps, plus files and folders sent when you paste), typing the clipboard as keystrokes, system shortcuts (Win, Alt+Tab, Ctrl+Shift+Esc…), multiple monitors (switch between them, show and control several at once, or give each its own window to put on your own screens in full screen), keyboard lock in fullscreen (also in a window on the Windows desktop app), quality presets
 - **Secure by default**: sessions are end-to-end encrypted, so the relay server can't see the screen or keystrokes; the first connection needs the pairing code shown on the other computer's Airhand home page (it never goes through the server), and its identity is recognized afterwards; TLS 1.3 with certificate pinning, brute-force protection for control codes; the host always sees who is connected and can disconnect them with one click
 - **Leaves nothing behind**: when the window is closed the host is just a tray icon and doesn't keep a WebView running; settings are in `config.toml` (the optional privacy image is stored separately), other runtime files are deleted on exit, and nothing is left after [uninstalling](docs/usage.md#uninstalling) (Windows has an uninstaller, where you choose whether the virtual display driver goes too; macOS has "Uninstall Airhand…" in Settings → About, Linux takes two commands)
@@ -65,7 +64,6 @@ See [How it works → Video](docs/architecture.md#video) for details.
 | Android 7+ phones / tablets | ✅ | ✅ | Can only be watched until the accessibility service is turned on; the controller connects to one device at a time |
 | Android TV / Google TV | — | View only | Operated entirely with the remote |
 | iOS / iPadOS 17+ | View only | ✅ | Sharing uses the system screen broadcast; iOS doesn't allow controlling the device |
-| Browser (web console) | — | ✅ | Chrome / Edge, Safari 16.4+, Firefox 130+ |
 
 See [Known limitations](docs/limitations.md) for platform-specific caveats.
 
@@ -75,7 +73,7 @@ See [Known limitations](docs/limitations.md) for platform-specific caveats.
 flowchart LR
     host["Host<br>Windows / macOS / Linux / Android / iOS"]
     relay["Relay server<br>airhand-server (Docker)"]
-    ctrl["Controller<br>desktop console / web console / Android / iOS"]
+    ctrl["Controller<br>desktop console / Android / iOS"]
     host <-->|"QUIC · UDP 4433"| relay
     relay <-->|"QUIC · UDP 4433"| ctrl
     host -. "direct (when possible)" .- ctrl
@@ -143,23 +141,12 @@ The server address and fingerprint can also be changed later in the app (Setting
 
 The full guide is in [Usage](docs/usage.md).
 
-### Without installing a client: the web console
-
-Start the web console on any machine with Docker and use it from a browser:
-
-```bash
-cd web
-AIRHAND_SERVER=relay.example.com:4433 AIRHAND_SERVER_FP=<fingerprint> docker compose up -d
-```
-
-Open `http://localhost:8080` on that machine, or `https://<its address>:8080` from other computers. For the access password, the HTTPS certificate and reverse proxies, see [Deployment → Web console](docs/deploy.md#web-console-docker).
-
 ## Documentation
 
 | Document | Contents |
 |---|---|
 | [Usage](docs/usage.md) | Host, Windows installation, configuration file, uninstalling, console, quality, language |
-| [Deployment](docs/deploy.md) | Relay server settings, web console, reverse proxies |
+| [Deployment](docs/deploy.md) | Relay server settings, reverse proxies |
 | [Android](docs/android.md) | Controlling from a phone, sharing the phone, gestures, TVs |
 | [iOS](docs/ios.md) | iPhone / iPad: controlling, sharing the screen, building the IPA |
 | [Building](docs/building.md) | Per-platform requirements and packages, signing, APK |
@@ -171,7 +158,7 @@ Open `http://localhost:8080` on that machine, or `https://<its address>:8080` fr
 ## Security notes
 
 - Everything runs over TLS 1.3 (QUIC), and clients verify the server by its certificate fingerprint. A client built without a fingerprint remembers the server's certificate on its first connection and refuses a different one later, so only that first connection is unprotected; pin the fingerprint for releases
-- **End-to-end encryption**: the picture, sound, keyboard and mouse input and the clipboard are encrypted between the host and the controller, so the relay server can neither read nor alter them; it only knows who connected to whom, when, and how much traffic flowed. The web console is where end-to-end encryption ends, so the machine running it can see the picture
+- **End-to-end encryption**: the picture, sound, keyboard and mouse input and the clipboard are encrypted between the host and the controller, so the relay server can neither read nor alter them; it only knows who connected to whom, when, and how much traffic flowed
 - **Control code + pairing code**: the server knows every control code, so the first connection also needs the pairing code shown in the host's Airhand window (it never goes through the server, and pairing pauses after 5 wrong codes); the host then remembers that controller. The Windows host runs as SYSTEM, so whoever can connect controls the computer with administrator rights; the host's Airhand home page always shows who is connected and lets you disconnect them or change the control code or pairing code (the tray menu also shows when someone is connected)
 
 See [Security](docs/security.md) for details.
@@ -182,8 +169,7 @@ See [Security](docs/security.md) for details.
 |---|---|
 | `crates/` | The protocol (`airhand-proto`), the client-to-relay link (`airhand-link`) and the phone core shared by Android and iOS (`airhand-mobile`) |
 | `server/` | Relay server |
-| `web/` | Web console service |
-| `client/` | Desktop client: Tauri (Rust) + React UI, which the web console uses too |
+| `client/` | Desktop client: Tauri (Rust) + React UI |
 | `android/` | Android app (Kotlin + Jetpack Compose) and its JNI wrapper of the phone core |
 | `ios/` | iOS / iPadOS app (SwiftUI + UIKit), screen broadcast extension and the C ABI wrapper of the phone core |
 

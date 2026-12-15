@@ -67,8 +67,7 @@ function TabStrip() {
   const view = useStore((s) => s.view);
   const busy = useStore((s) => s.draft.busy);
   const grid = useStore(showGrid);
-  const web = api.kind === "web";
-  const newTip = t(web ? "connect.title" : "tabs.newTip");
+  const newTip = t("tabs.newTip");
   const strip = useRef<HTMLElement>(null);
 
   // 标签放不下时可以用滚轮横向滚动；切换后把当前标签滚到看得见的地方
@@ -148,13 +147,12 @@ function TabStrip() {
         type="button"
         aria-current={view === "home" ? "page" : undefined}
         className={`tab home-tab ${view === "home" ? "active" : ""}`}
-        title={t(web ? "tabs.home" : "tabs.homeTip")}
+        title={t("tabs.homeTip")}
         onMouseDown={keepFocus}
         onClick={store.goHome}
       >
         <span className="tab-icon">{busy ? <span className="spinner tiny" /> : <Logo size={sessions.length ? 18 : 26} />}</span>
         <span className="tab-title">{sessions.length ? t("tabs.home") : "Airhand"}</span>
-        {web && !sessions.length && <span className="web-label">{t("tabs.web")}</span>}
       </button>
       {grid && (
         <button
@@ -202,7 +200,7 @@ function SessionTab({
   const tabName = app ? s.appWindow?.title ?? t("connect.application") : name;
   const mode = t(terminal ? "terminal.label" : `connect.${s.mode}`);
   const label = `${app && s.appWindow ? `${tabName} · ` : ""}${name} · ${mode} · ${fmtCode(s.code)}`;
-  const closeTitle = t(terminal ? "terminal.disconnect" : api.kind === "web" ? "session.disconnect" : "tabs.closeSession");
+  const closeTitle = t(terminal ? "terminal.disconnect" : "tabs.closeSession");
   return (
     <div
       data-session={s.id}
@@ -317,7 +315,7 @@ function SettingsButton() {
   const u = useUpdate();
   // 自动检查发现新版、而且没被「忽略此版本」时才亮小点
   const dot = !!u.release && !u.force && u.policy?.auto_check !== false && !isIgnored();
-  const hint = t(api.kind === "web" ? "settings.title" : "tabs.settingsTip");
+  const hint = t("tabs.settingsTip");
   const title = dot ? `${hint} · ${t("update.badge", { version: u.release!.version })}` : hint;
   return (
     <button

@@ -375,15 +375,6 @@ html.os-linux:not(.maximized) .app:not(.immersive)::after {
 .home-tab .tab-title { -webkit-mask-image: none; mask-image: none; }
 .home-tab .tab-icon { width: auto; height: auto; }
 .home-tab .logo, .about-head .logo { color: var(--primary); }
-.web-label {
-  padding-left: 12px;
-  margin-left: 4px;
-  color: var(--text-2);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  border-left: 1px solid var(--border-2);
-}
 .titlebar.landing .home-tab {
   background: none;
   box-shadow: none;
@@ -391,11 +382,6 @@ html.os-linux:not(.maximized) .app:not(.immersive)::after {
   font-weight: 680;
   letter-spacing: 0;
 }
-html.os-web .titlebar.landing {
-  height: 60px;
-  padding-inline: clamp(6px, 2vw, 32px);
-}
-html.os-web .titlebar.landing .title-actions { padding-right: 6px; }
 .settings-label { display: none; }
 @media (min-width: 570px) {
   .landing .settings-label { display: inline; }
@@ -407,9 +393,6 @@ html.os-web .titlebar.landing .title-actions { padding-right: 6px; }
     font-size: 13px;
     font-weight: 550;
   }
-}
-@media (max-width: 460px) {
-  .web-label { display: none; }
 }
 .tab.pinned {
   flex: none;
@@ -465,7 +448,7 @@ html.os-web .titlebar.landing .title-actions { padding-right: 6px; }
   gap: 4px;
   padding: 0 8px 0 6px;
 }
-/* 右边没有窗口按钮（macOS、网页版）：离窗口边缘远一点 */
+/* 右边没有窗口按钮（macOS）：离窗口边缘远一点 */
 .titlebar.native-buttons .title-actions,
 html.os-web .title-actions {
   padding-right: 12px;
@@ -1526,24 +1509,6 @@ dialog::backdrop {
   font-weight: 400;
   color: var(--text-3);
 }
-/* 网页版用不了时的说明 */
-.notice-card {
-  align-items: center;
-  text-align: center;
-}
-.notice-icon {
-  width: 48px;
-  height: 48px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-lg);
-  color: var(--warn);
-  background: var(--warn-soft);
-}
-.notice-card .card-title {
-  white-space: normal;
-}
-
 /* ───────── 设置 ───────── */
 .settings {
   flex: 1;
@@ -2326,7 +2291,7 @@ label.row-title {
   background: var(--toast-bg);
   animation: rise 0.2s var(--ease);
 }
-/* 对方复制了文件（网页版）：在画面下方提示下载，见 lib/files.ts */
+/* 对方复制了文件：在画面下方提示下载，见 lib/files.ts */
 .files-bar {
   position: absolute;
   left: 50%;

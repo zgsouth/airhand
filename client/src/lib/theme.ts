@@ -4,16 +4,12 @@
 // <meta name="color-scheme"> 让滚动条、输入框这些浏览器自己画的部分也跟着变（styles.css 把它映射到 color-scheme）。
 // 整个界面都是脚本画的，没有脚本时什么也不显示，所以由脚本决定用哪一套颜色不会有"脚本没加载时颜色不对"的问题。
 //
-// 选的外观：桌面版记在 config.toml（Rust 端，打开窗口时注入 window.__AIRHAND_THEME__，见 api.setTheme），
-// 网页版记在浏览器的 localStorage。
+// 选的外观记在 config.toml（Rust 端，打开窗口时注入 window.__AIRHAND_THEME__，见 api.setTheme）。
 import { useSyncExternalStore } from "react";
 
 export type ThemePref = "system" | "light" | "dark";
 export type Theme = "light" | "dark";
 export const THEMES: ThemePref[] = ["system", "light", "dark"];
-
-/** 网页版记在 localStorage 里的键 */
-export const THEME_KEY = "airhand.theme";
 
 const media = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
 
@@ -21,14 +17,7 @@ const isPref = (v: unknown): v is ThemePref => v === "system" || v === "light" |
 
 function initial(): ThemePref {
   const injected = (globalThis as { __AIRHAND_THEME__?: unknown }).__AIRHAND_THEME__;
-  if (isPref(injected)) return injected;
-  try {
-    const saved = globalThis.localStorage?.getItem(THEME_KEY);
-    if (isPref(saved)) return saved;
-  } catch {
-    // 浏览器不让用存储：跟随系统
-  }
-  return "system";
+  return isPref(injected) ? injected : "system";
 }
 
 let pref: ThemePref = initial();

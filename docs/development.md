@@ -175,7 +175,6 @@ ci: build all platforms when a tag is pushed
   | `windows`, `macos`, `linux` | Desktop code specific to that OS (host or controller) |
   | `android`, `ios` | The Android / iOS app |
   | `client` | The desktop client in general (`client/`): UI, console, cross-platform host and controller code |
-  | `web` | Web console service (`web/`) |
   | `server` | Relay server (`server/`) |
   | `proto`, `link`, `mobile` | `crates/airhand-proto`, `crates/airhand-link`, `crates/airhand-mobile` |
   | `clipboard`, `privacy`, `audio`, `video`, `input`, `update` | Features across platforms: clipboard and file copying, privacy mode, sound and microphone, capture / encoding / display, keyboard / mouse / touch, auto-update |

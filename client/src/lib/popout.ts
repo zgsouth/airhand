@@ -10,7 +10,7 @@
 // 放到控制台不在的那个显示器上。它的 label 由这里定、写在网址的 # 后面：全屏、关闭都按它找到窗口（api.popouts）。
 //
 // 全屏和主窗口一样（actions.ts 的 applyFullscreen）：网页全屏 + 键盘锁定（Win、Alt+Tab 等发给对方）+ 窗口全屏；
-// macOS 桌面版只有窗口全屏（弹出窗口用的是系统全屏）。
+// macOS 只有窗口全屏（弹出窗口用的是系统全屏）。
 import { api } from "./api";
 import { pageFullscreen } from "./keyboard-lock";
 import { OS } from "./platform";
@@ -26,11 +26,11 @@ const FULLSCREEN_CHECK_MS = 250;
 /** 自己刚进 / 出全屏这么久之内不按窗口大小的变化改全屏的状态（窗口还在变） */
 const FULLSCREEN_SETTLE_MS = 1500;
 
-// macOS 桌面版只用窗口全屏（见 actions.ts 的 WEB_FULLSCREEN）
-const WEB_FULLSCREEN = !(api.kind === "desktop" && OS === "mac");
+// macOS 只用窗口全屏（见 actions.ts）
+const PAGE_FULLSCREEN = OS !== "mac";
 
 let seq = 0;
-/** 开着的弹出窗口：主窗口关掉、刷新时一起关（网页版；桌面版控制台关掉时 Rust 那边也会关） */
+/** 开着的弹出窗口：主窗口关掉、刷新时一起关（控制台关掉时 Rust 那边也会关） */
 const opened = new Set<Popout>();
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => {
@@ -91,10 +91,7 @@ export class Popout {
    */
   static open(title: string, app?: { width: number; height: number }): Popout | null {
     const label = `popout-${app ? "app-" : ""}${Date.now().toString(36)}-${(seq++).toString(36)}`;
-    let features =
-      api.kind === "desktop"
-        ? "popup"
-        : `popup,width=${Math.round(window.outerWidth * 0.8)},height=${Math.round(window.outerHeight * 0.8)}`;
+    let features = "popup";
     // 应用优先按原始像素打开，过大时等比缩到工作区内。之后用户可以自由移动、缩放。
     if (app && app.width > 0 && app.height > 0) {
       const scale = Math.min(1 / (window.devicePixelRatio || 1),
@@ -184,7 +181,7 @@ export class Popout {
     doc.addEventListener(
       "fullscreenchange",
       () => {
-        if (WEB_FULLSCREEN && this.fullscreen && !doc.fullscreenElement) void this.setFullscreen(false);
+        if (PAGE_FULLSCREEN && this.fullscreen && !doc.fullscreenElement) void this.setFullscreen(false);
       },
       { signal },
     );
@@ -265,7 +262,7 @@ export class Popout {
     if (!this.ready || this.closed) return;
     this.fsAt = performance.now();
     this.applyFullscreenFlag(on);
-    if (WEB_FULLSCREEN) await pageFullscreen(this.doc).setImmersive(on);
+    if (PAGE_FULLSCREEN) await pageFullscreen(this.doc).setImmersive(on);
     if (this.closed) return;
     await api.popouts?.setFullscreen(this.label, on).catch(() => {});
     this.fsAt = performance.now();
@@ -281,7 +278,7 @@ export class Popout {
 
   /**
    * 窗口大小变了：可能被系统退出了全屏（macOS 的绿色按钮、菜单），或者被系统放进了全屏，跟着改。
-   * 网页版只有网页全屏，看 fullscreenchange
+   * 非 macOS 还有网页全屏，看 fullscreenchange
    */
   private scheduleFullscreenCheck() {
     const frames = api.popouts;

@@ -9,6 +9,7 @@ import { api, type UpdatePolicy, type UpdateRelease } from "./api";
 import { baseUrl } from "./account";
 import { hostAction } from "./actions";
 import { OS } from "./platform";
+import { getPref, setPref, removePref } from "./prefs";
 
 export type UpdatePhase = "idle" | "checking" | "uptodate" | "available" | "downloading" | "downloaded" | "failed";
 
@@ -32,20 +33,12 @@ export interface UpdateSnapshot {
 const IGNORED_KEY = "airhand.update.ignored";
 
 function readIgnored(): string | null {
-  try {
-    return globalThis.localStorage?.getItem(IGNORED_KEY) || null;
-  } catch {
-    return null;
-  }
+  return getPref(IGNORED_KEY) || null;
 }
 
 function writeIgnored(version: string | null) {
-  try {
-    if (version) globalThis.localStorage?.setItem(IGNORED_KEY, version);
-    else globalThis.localStorage?.removeItem(IGNORED_KEY);
-  } catch {
-    // 隐私模式下存不了：只在这次运行里生效
-  }
+  if (version) setPref(IGNORED_KEY, version);
+  else removePref(IGNORED_KEY);
 }
 
 const initial: UpdateSnapshot = {

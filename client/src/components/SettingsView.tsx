@@ -52,7 +52,7 @@ export function SettingsView() {
   const host = useStore((s) => s.host);
   const hasHost = !!api.host && !!host?.available;
   const shown = SECTIONS.filter((s) => (s.id === "host" ? hasHost : true));
-  // 这一部分没有了（例如网页版没有本机）：显示第一部分
+  // 没有本机被控端时（调试构建只当控制端）这一部分不显示：显示第一部分
   const section = shown.some((s) => s.id === current) ? current : "general";
 
   // Esc 回到原来的页面（正在输入、弹出层或对话框开着时不算）
@@ -212,7 +212,6 @@ function CopyButton({ text }: { text: string }) {
 function GeneralPage() {
   const t = useT();
   const app = useStore((s) => s.app);
-  const web = api.kind === "web";
   return (
     <>
       <h1 className="page-title">{t("settings.general")}</h1>
@@ -225,7 +224,7 @@ function GeneralPage() {
         </Row>
       </Group>
       <Group>
-        <Row title={t("settings.name")} desc={t(web ? "settings.nameHintWeb" : "settings.nameHint")}>
+        <Row title={t("settings.name")} desc={t("settings.nameHint")}>
           <span className="row-value" title={app?.hostname}>
             {app?.hostname || t("common.thisComputer")}
           </span>
@@ -712,12 +711,7 @@ function ServerPage() {
       <h1 className="page-title">{t("settings.server")}</h1>
       <Group
         title={t("server.title")}
-        foot={
-          <>
-            {t("server.hint")}
-            {api.kind === "web" && <span className="block">{t("server.webHint")}</span>}
-          </>
-        }
+        foot={t("server.hint")}
       >
         <Row
           title={t(`server.${state}`)}
@@ -1062,7 +1056,6 @@ function AboutPage() {
   const t = useT();
   const app = useStore((s) => s.app);
   const host = useStore((s) => s.host);
-  const web = api.kind === "web";
   return (
     <>
       <h1 className="page-title">{t("settings.about")}</h1>
@@ -1071,7 +1064,7 @@ function AboutPage() {
         <div>
           <div className="about-name">Airhand</div>
           <div className="row-desc">{t("about.tagline")}</div>
-          <div className="row-desc">{t(web ? "about.web" : "about.desktop", { version: app?.version ?? "—" })}</div>
+          <div className="row-desc">{t("about.desktop", { version: app?.version ?? "—" })}</div>
         </div>
       </div>
 
@@ -1089,23 +1082,20 @@ function AboutPage() {
         </Group>
       )}
 
-      {/* 网页版：浏览器会拦下这些快捷键 */}
-      {!web && (
-        <Group title={t("menu.shortcuts")} foot={t("menu.shortcutsHint")}>
-          <div className="row">
-            <div className="keys-grid">
-              <Keys keys={["Ctrl", "T"]}>{t("shortcut.newTab")}</Keys>
-              <Keys keys={["Ctrl", "W"]}>{t("shortcut.closeTab")}</Keys>
-              <Keys keys={["Ctrl", "Tab"]}>{t("shortcut.nextTab")}</Keys>
-              <Keys keys={["Ctrl", "1~9"]}>{t("shortcut.nthTab")}</Keys>
-              <Keys keys={["Ctrl", "Shift", "T"]}>{t("shortcut.reopen")}</Keys>
-              <Keys keys={["Ctrl", ","]}>{t("shortcut.settings")}</Keys>
-            </div>
+      <Group title={t("menu.shortcuts")} foot={t("menu.shortcutsHint")}>
+        <div className="row">
+          <div className="keys-grid">
+            <Keys keys={["Ctrl", "T"]}>{t("shortcut.newTab")}</Keys>
+            <Keys keys={["Ctrl", "W"]}>{t("shortcut.closeTab")}</Keys>
+            <Keys keys={["Ctrl", "Tab"]}>{t("shortcut.nextTab")}</Keys>
+            <Keys keys={["Ctrl", "1~9"]}>{t("shortcut.nthTab")}</Keys>
+            <Keys keys={["Ctrl", "Shift", "T"]}>{t("shortcut.reopen")}</Keys>
+            <Keys keys={["Ctrl", ","]}>{t("shortcut.settings")}</Keys>
           </div>
-        </Group>
-      )}
+        </div>
+      </Group>
 
-      {!web && api.host && (
+      {api.host && (
         <Group>
           {host?.canUninstall && (
             <Row

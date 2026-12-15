@@ -7,7 +7,6 @@ import { SessionView } from "./components/SessionView";
 import { SettingsView } from "./components/SettingsView";
 import { TitleBar } from "./components/TitleBar";
 import { ForceUpdateGate, UpdatePrompt } from "./components/UpdateDialogs";
-import { WebUnsupported, webUnsupported } from "./components/WebUnsupported";
 import { allowClose, applyFullscreen, closeTab, loadDevices, reopenLast } from "./lib/actions";
 import { api } from "./lib/api";
 import { supportedDecoders } from "./lib/codec";
@@ -25,17 +24,15 @@ const TerminalView = lazy(() => import("./components/TerminalView").then((m) => 
 export function App() {
   // 语言切换时整个界面重新渲染
   useLang();
-  // 网页版：不是安全页面（HTTPS / localhost）或浏览器太旧，没有视频解码可用
-  const unsupported = webUnsupported();
-  return unsupported ? <WebUnsupported reason={unsupported} /> : <Main />;
+  return <Main />;
 }
 
 /**
- * 标签页的快捷键（桌面版；网页版里浏览器自己要用这些键）。
+ * 标签页的快捷键。
  * 正在控制对方时键盘归对方；仅观看时保留本机的标签页快捷键。
  */
 function shortcut(e: KeyboardEvent): boolean {
-  if (api.kind !== "desktop" || !e.ctrlKey || e.altKey || e.metaKey) return false;
+  if (!e.ctrlKey || e.altKey || e.metaKey) return false;
   const st = store.get();
   const active = st.sessions.find((s) => s.id === st.view);
   if (st.confirm || (active?.state === "live" && !(isDesktop(active) && active.viewOnly))) return false;
@@ -82,7 +79,6 @@ function Main() {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       const { view, confirm } = store.get();
-      if (api.kind === "web" && (view === "home" || view === "settings" || view === "grid")) return;
       if (view === "home" && !confirm && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f") {
         const search = document.querySelector<HTMLInputElement>(".device-search input");
         search?.focus();
@@ -97,15 +93,9 @@ function Main() {
     };
     window.addEventListener("keydown", onKey);
     const noMenu = (e: MouseEvent) => {
-      if (api.kind === "web" && ["home", "settings"].includes(store.get().view)) return;
       if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
     };
     window.addEventListener("contextmenu", noMenu);
-    // 网页版：关闭或刷新标签页会断开所有会话，先让浏览器确认一下
-    const confirmLeave = (e: BeforeUnloadEvent) => {
-      if (api.kind === "web" && store.get().sessions.length > 0) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", confirmLeave);
     // 全屏被系统退出（长按 Esc、系统快捷键……）时同步状态
     const exitImmersive = () => {
       if (store.get().immersive) store.setImmersive(false);
@@ -125,7 +115,6 @@ function Main() {
       unWinFs();
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("contextmenu", noMenu);
-      window.removeEventListener("beforeunload", confirmLeave);
       document.removeEventListener("fullscreenchange", onFullscreenChange);
     };
   }, []);

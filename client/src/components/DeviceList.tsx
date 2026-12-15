@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { forgetDevice, openSession, openTerminal, renameDevice, restoreDevice } from "../lib/actions";
-import { api, type SavedDevice } from "../lib/api";
+import type { SavedDevice } from "../lib/api";
 import { bestCodec } from "../lib/codec";
 import { deviceTitle, fmtCode, matchDevice, relativeTime } from "../lib/devices";
 import { getLang, useT } from "../lib/i18n";
@@ -11,7 +11,6 @@ import { isDesktop, useSession, useStore } from "../lib/store";
 import devicesIllustration from "./devices.svg";
 import { IconAppWindow, IconExtension, IconEye, IconHistory, IconMonitor, IconPencil, IconSearch, IconTerminal, IconTrash } from "./Icons";
 
-/** 网页版的列表只在本次访问中有效；不为显示历史额外存储设备数据。 */
 export function DeviceList() {
   const t = useT();
   const devices = useStore((s) => s.devices);
@@ -24,7 +23,6 @@ export function DeviceList() {
   const [query, setQuery] = useState("");
   const [removed, setRemoved] = useState<SavedDevice | null>(null);
   const search = useRef<HTMLInputElement>(null);
-  const web = api.kind === "web";
   const open = new Map(sessions.filter(isDesktop).filter((s) => s.mode === mode).map((s) => [s.code, s]));
   const shown = devices.filter((d) => matchDevice(d, query));
 
@@ -38,7 +36,7 @@ export function DeviceList() {
     <section className="card devices" aria-labelledby="devices-title">
       <header className="card-head">
         <h2 id="devices-title" className="card-title">
-          <IconHistory size={21} />{t(web ? "devices.recent" : "devices.title")}
+          <IconHistory size={21} />{t("devices.title")}
           {devices.length > 0 && <span className="count">{devices.length}</span>}
         </h2>
         {(devices.length > 0 || query) && (
@@ -92,7 +90,6 @@ export function DeviceList() {
           </div>
         </div>
       )}
-      {!saved && <p className="card-foot"><IconHistory size={16} />{t("devices.hintWeb")}</p>}
     </section>
   );
 }

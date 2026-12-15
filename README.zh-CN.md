@@ -40,15 +40,14 @@ Airhand 是一个**高性能、低延迟**的远程桌面：画面用 GPU 硬件
 - **[防窥模式](docs/usage.zh-CN.md#防窥模式)**（Windows、macOS）：隐藏被控端桌面，默认拦截本机键鼠，断开后自动恢复，可设置为恢复前先锁屏。Windows 10 2004 起默认使用不改变桌面布局的隐私屏保，支持自定义图片，也可选物理屏幕隔离
 - **固定的控制码**：重启、升级，甚至服务器重启之后都不变，直到你主动更换
 - **一个窗口管两个方向**：主页把连接表单和本机控制码、配对码、当前控制设备放在一起；浅色 / 深色外观（也可以跟随系统）。浏览器式标签页，同时控制多台电脑，多屏总览同时看所有画面。连接过的设备自动保存，下次点一下就连；对方离线时，等它上线自动连上
-- **网页控制台**：控制端也能用 Docker 部署，浏览器打开就能用，操作的电脑上什么都不用装
 - **仅观看**：连接前选择，只看对方的画面、听声音，不发送操作，也不同步剪贴板。断线重连后仍然只能看。[使用说明](docs/usage.zh-CN.md#控制端)
-- **远程应用**：从桌面版或网页选一个 Windows 上已打开的程序窗口，在本地独立窗口里操作，不传整个桌面。[详细说明](docs/usage.zh-CN.md#远程应用)
+- **远程应用**：在桌面版里选一个 Windows 上已打开的程序窗口，在本地独立窗口里操作，不传整个桌面。[详细说明](docs/usage.zh-CN.md#远程应用)
 - **远程终端**：只想在对方电脑上跑 `claude`、`codex`、`pi` 这类命令行程序时，不传画面、只开一个终端（Windows / macOS / Linux 被控端，以登录的用户的身份运行），电脑和手机（Android / iOS）上都能开：几乎不占带宽，断线重连后接回原来的终端，里面的程序一直在跑。[详细说明](docs/usage.zh-CN.md#远程终端)
 - **Android**：在手机上用触控板或触屏的方式控制电脑、手机，也能共享自己的屏幕让别人协助（对方第一次连接时要输入手机上显示的配对码，有设备连上来时会提醒你）；在电视上用遥控器看画面
 - **iPhone / iPad**：和 Android 一样控制电脑、手机（触控板 / 触屏手势、键盘、外接鼠标，iPad 上可以锁定指针、游戏按键），也能用系统的屏幕广播共享自己的屏幕（只能被看：iOS 不允许别的应用操作本机）
 - **声音**：被控端的系统声音同步到控制端（Opus + 自适应抖动缓冲），看视频时可以打开音画同步。反过来，控制端的麦克风可以转发给 Windows、macOS 14.2+ 和 Linux（PipeWire）被控端，在那里是录音设备 **Airhand Microphone**，供会议软件和语音输入使用：Windows 上是和手柄一样经 [airhand-dock](https://github.com/sqlpxc/airhand-dock) 和 usbip-win2 插上的虚拟 USB 麦克风。[详情](docs/usage.zh-CN.md#麦克风)
 - **USB 键鼠**（Windows）：被控端装了 usbip-win2 时，经 [airhand-dock](https://github.com/sqlpxc/airhand-dock) 接入虚拟 USB 键盘和鼠标。没装驱动也能照常控制。[详情](docs/usage.zh-CN.md#windows-安装版)
-- **手柄**：控制端接着的手柄（桌面和网页控制台、Android 手机和电视、iPhone / iPad）经 [airhand-dock](https://github.com/sqlpxc/airhand-dock) 作为有线 Xbox 360 手柄插到 Windows、Linux 被控端上，所有游戏看到的都是真手柄，游戏的震动也传回你的手柄。手机上的游戏按键也可以是屏幕上的手柄。Windows 被控端要用 [usbip-win2](https://github.com/vadimgrn/usbip-win2) 驱动，Airhand 的安装包里带着，安装时会问要不要装。[详情](docs/usage.zh-CN.md#手柄)
+- **手柄**：控制端接着的手柄（桌面、Android 手机和电视、iPhone / iPad）经 [airhand-dock](https://github.com/sqlpxc/airhand-dock) 作为有线 Xbox 360 手柄插到 Windows、Linux 被控端上，所有游戏看到的都是真手柄，游戏的震动也传回你的手柄。手机上的游戏按键也可以是屏幕上的手柄。Windows 被控端要用 [usbip-win2](https://github.com/vadimgrn/usbip-win2) 驱动，Airhand 的安装包里带着，安装时会问要不要装。[详情](docs/usage.zh-CN.md#手柄)
 - **实用工具**：剪贴板双向同步（文字、桌面端之间的图片，以及粘贴时才传的文件和文件夹）、以键盘输入方式发送剪贴板、系统快捷键（Win、Alt+Tab、Ctrl+Shift+Esc……）、多显示器（可以同时显示、同时操作对方的几个显示器，也可以每个显示器单独一个窗口，放到本机的各个显示器上全屏）、全屏时锁定键盘（Windows 桌面版也可在窗口中锁定）、画质预设
 - **默认安全**：会话端到端加密，中转服务器看不到画面和键盘输入；第一次连接要输入对方 Airhand 主页上的配对码（不经过服务器），之后认得出对方的身份；TLS 1.3 + 证书指纹固定，控制码防暴力猜测；被控端随时能看到谁连着，一键断开
 - **不留痕迹**：关掉窗口后被控端只有一个托盘图标，不留着 WebView；设置保存在 `config.toml` 里（可选的防窥图片另存），其余运行时文件退出时删除；[卸载](docs/usage.zh-CN.md#卸载)后什么都不剩（Windows 用卸载程序，虚拟显示器驱动删不删由你选；macOS 在设置 → 关于里选“卸载 Airhand…”，Linux 两条命令）
@@ -65,7 +64,6 @@ Airhand 是一个**高性能、低延迟**的远程桌面：画面用 GPU 硬件
 | Android 7+ 手机 / 平板 | ✅ | ✅ | 开启无障碍服务后才能被操作，否则只能被看；控制端同一时间连一台 |
 | Android TV / Google TV | — | 只看画面 | 全部用遥控器操作 |
 | iOS / iPadOS 17+ | 只能被看 | ✅ | 共享本机用系统的屏幕广播；iOS 不允许别的应用操作本机 |
-| 浏览器（网页控制台） | — | ✅ | Chrome / Edge、Safari 16.4+、Firefox 130+ |
 
 各平台的已知问题见[已知限制](docs/limitations.zh-CN.md)。
 
@@ -75,7 +73,7 @@ Airhand 是一个**高性能、低延迟**的远程桌面：画面用 GPU 硬件
 flowchart LR
     host["被控端<br>Windows / macOS / Linux / Android / iOS"]
     relay["中转服务器<br>airhand-server（Docker）"]
-    ctrl["控制端<br>桌面控制台 / 网页控制台 / Android / iOS"]
+    ctrl["控制端<br>桌面控制台 / Android / iOS"]
     host <-->|"QUIC · UDP 4433"| relay
     relay <-->|"QUIC · UDP 4433"| ctrl
     host -. "直连（打得通时）" .- ctrl
@@ -143,23 +141,12 @@ npm run tauri build
 
 完整的使用说明见[使用指南](docs/usage.zh-CN.md)。
 
-### 不装客户端：网页控制台
-
-在任意一台装了 Docker 的机器上启动网页控制台，用浏览器操作：
-
-```bash
-cd web
-AIRHAND_SERVER=relay.example.com:4433 AIRHAND_SERVER_FP=<指纹> docker compose up -d
-```
-
-在这台机器上打开 `http://localhost:8080`，从其它电脑打开 `https://<这台机器的地址>:8080`。访问密码、HTTPS 证书、反向代理等见[部署 → 网页控制台](docs/deploy.zh-CN.md#网页控制台docker)。
-
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
 | [使用指南](docs/usage.zh-CN.md) | 被控端、Windows 安装版、配置文件、卸载、控制台、画质、界面语言 |
-| [部署](docs/deploy.zh-CN.md) | 中转服务器的配置、网页控制台、反向代理 |
+| [部署](docs/deploy.zh-CN.md) | 中转服务器的配置、反向代理 |
 | [Android](docs/android.zh-CN.md) | 用手机控制别人、共享本机、手势、电视 |
 | [iOS](docs/ios.zh-CN.md) | iPhone / iPad：控制别人、共享本机、构建 IPA |
 | [构建](docs/building.zh-CN.md) | 各平台的依赖和安装包、签名、APK |
@@ -171,7 +158,7 @@ AIRHAND_SERVER=relay.example.com:4433 AIRHAND_SERVER_FP=<指纹> docker compose 
 ## 安全须知
 
 - 全程 TLS 1.3（QUIC），客户端用证书指纹校验服务器。构建时不设置指纹，客户端就在第一次连上服务器时记住它的证书，之后证书变了就拒绝连接，只有第一次连接防不了中间人；正式发布时请固定指纹
-- **端到端加密**：画面、声音、键盘鼠标、剪贴板在被控端和控制端之间加密，中转服务器看不到、也改不了；它只知道谁在什么时候连了谁、流量多大。网页控制台是端到端加密的终点，它所在的机器看得到画面
+- **端到端加密**：画面、声音、键盘鼠标、剪贴板在被控端和控制端之间加密，中转服务器看不到、也改不了；它只知道谁在什么时候连了谁、流量多大
 - **控制码 + 配对码**：服务器知道所有控制码，所以第一次连接还要输入被控端 Airhand 窗口里的配对码（不经过服务器，输错 5 次就暂停），配对之后被控端记住这个控制端。Windows 被控端以 SYSTEM 身份运行，能连上的人就能以管理员权限操作这台电脑；被控端的 Airhand 主页上随时能看到谁连着，可以断开他们、更换控制码或配对码（有人连着时托盘菜单里也有提示）
 
 详见[安全](docs/security.zh-CN.md)。
@@ -182,8 +169,7 @@ AIRHAND_SERVER=relay.example.com:4433 AIRHAND_SERVER_FP=<指纹> docker compose 
 |---|---|
 | `crates/` | 协议（`airhand-proto`）、客户端到服务器的链路（`airhand-link`），Android 和 iOS 共用的手机核心（`airhand-mobile`） |
 | `server/` | 中转服务器 |
-| `web/` | 网页控制台服务 |
-| `client/` | 桌面客户端：Tauri（Rust）+ React 界面，界面也给网页控制台用 |
+| `client/` | 桌面客户端：Tauri（Rust）+ React 界面 |
 | `android/` | Android 应用（Kotlin + Jetpack Compose），手机核心的 JNI 包装 |
 | `ios/` | iOS / iPadOS 应用（SwiftUI + UIKit）、屏幕广播扩展，手机核心的 C 接口包装 |
 

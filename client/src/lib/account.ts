@@ -4,12 +4,13 @@
 // 同一账号的每台设备都看得到。登录之后，"我的设备"照旧可用，账号设备是上面多出来的一块。
 //
 // 地址：构建时由 VITE_AIRHAND_ACCOUNT_API 注进去（见 .github/workflows/build-airhand.yml），
-// 登录页里也能改（存在 localStorage）：内网换 IP 不用重新打包。
+// 登录页里也能改（存在 Rust 的 prefs.json 里，见 prefs.ts）：内网换 IP 不用重新打包。
 // token：account-api 自签的 HMAC token，永不过期；退出登录就是删掉它。
 //
 // 服务端接口见 account-api/README.md：/auth/login、/device/register、/device/heartbeat、
 // /device/list、/device/credential。
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
+import { getPref, setPref, removePref } from "./prefs";
 
 const BASE_KEY = "airhand.account.base";
 const TOKEN_KEY = "airhand.account.token";
@@ -19,21 +20,23 @@ const UUID_KEY = "airhand.account.uuid";
 /** 构建时注入的默认地址（没有配置就是空字符串，用户得在登录页里填） */
 export const BUILTIN_BASE = String(import.meta.env.VITE_AIRHAND_ACCOUNT_API ?? "").replace(/\/+$/, "");
 
+// token / 用户名 / 本机 uuid 只在这个进程里缓存：控制台窗口是隐私模式建的，网页存储不落盘，
+// 跨启动由 Rust 的 account.json 保存（见 restoreSession / persistSession）。账号服务器地址放在 prefs.json 里。
+const memory = new Map<string, string>();
+
 function read(key: string): string | null {
-  try {
-    return globalThis.localStorage?.getItem(key) ?? null;
-  } catch {
-    return null;
-  }
+  if (key === BASE_KEY) return getPref(BASE_KEY);
+  return memory.get(key) ?? null;
 }
 
 function write(key: string, value: string | null) {
-  try {
-    if (value === null) globalThis.localStorage?.removeItem(key);
-    else globalThis.localStorage?.setItem(key, value);
-  } catch {
-    // 存不了（例如浏览器禁用了存储）：只在这次有效
+  if (key === BASE_KEY) {
+    if (value === null) removePref(BASE_KEY);
+    else setPref(BASE_KEY, value);
+    return;
   }
+  if (value === null) memory.delete(key);
+  else memory.set(key, value);
 }
 
 /** 账号服务器地址，结尾不带 / */
@@ -60,10 +63,7 @@ export function deviceUuid(): string {
   return id;
 }
 
-/**
- * randomUUID 只在安全上下文（https / localhost / WebView）里有；网页版用 http://内网IP 打开时
- * 它是 undefined，所以留一个手搓的兜底。
- */
+/** randomUUID 在拿不到时留一个手搓的兜底 */
 function newUuid(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = new Uint8Array(16);
@@ -167,15 +167,15 @@ export async function login(username: string, password: string): Promise<string>
 export function logout() {
   write(TOKEN_KEY, null);
   write(USER_KEY, null);
-  if (isTauri()) void invoke("account_session_clear").catch((e) => console.warn("can't forget the account session", e));
+  void invoke("account_session_clear").catch((e) => console.warn("can't forget the account session", e));
 }
 
 // ───────────────────────── 记住登录（桌面版） ─────────────────────────
 
 /**
  * Rust 那边存着的登录态（见 client/src-tauri/src/account.rs）。
- * 控制台窗口是隐私模式建的：WebView 不落盘任何网页数据，localStorage 里的 token 每次启动都会丢，
- * 所以"上次登录过"这件事只能由 Rust 记着。网页版没有这个东西（浏览器的 localStorage 自己会保存）
+ * 控制台窗口是隐私模式建的：WebView 不落盘任何网页数据，网页存储每次启动都会丢，
+ * 所以"上次登录过"这件事只能由 Rust 记着。
  */
 interface Session {
   base: string;
@@ -188,7 +188,6 @@ interface Session {
  * 把当前的登录态交给 Rust 存下来（登录成功后调用）。存不进去也不影响这次登录，只是下次还要再登
  */
 async function persistSession(): Promise<void> {
-  if (!isTauri()) return;
   const base = baseUrl();
   const tok = token();
   const user = currentUser();
@@ -204,12 +203,10 @@ async function persistSession(): Promise<void> {
 /**
  * 启动时恢复上次的登录态，返回登录的用户名（没有就是 null）。
  *
- * 桌面版从 Rust 读，网页版看 localStorage（浏览器自己会保存）。恢复之后 localStorage 里也有一份，
- * 这次运行里所有同步的 `token()` / `loggedIn()` 照旧能用。
+ * 从 Rust 读回来，放进这个进程的内存缓存：这次运行里所有同步的 `token()` / `loggedIn()` 照旧能用。
  * 顺带把 uuid 也恢复回来：不然每次启动都是新 uuid，服务器上同一台机器会被登记成好几条。
  */
 export async function restoreSession(): Promise<string | null> {
-  if (!isTauri()) return loggedIn() ? currentUser() : null;
   let s: Session | null = null;
   try {
     s = await invoke<Session | null>("account_session");
@@ -271,9 +268,8 @@ export interface HostIdentity {
   hosting: boolean;
 }
 
-/** 读本机被控端的控制码和配对码；网页版没有（返回 null） */
+/** 读本机被控端的控制码和配对码 */
 export async function hostIdentity(): Promise<HostIdentity | null> {
-  if (!isTauri()) return null;
   return invoke<HostIdentity>("host_identity");
 }
 
@@ -286,7 +282,6 @@ export async function hostIdentity(): Promise<HostIdentity | null> {
  * WebView 不落盘，localStorage 每次打开都是空的（登录态也是因为这个才存 Rust）。
  */
 export async function pinnedDevices(): Promise<string[]> {
-  if (!isTauri()) return [];
   try {
     const list = await invoke<unknown>("account_pinned");
     return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
@@ -298,7 +293,6 @@ export async function pinnedDevices(): Promise<string[]> {
 
 /** 记下置顶列表（失败只影响下次打开，不影响这次的界面） */
 export function savePinnedDevices(list: string[]): void {
-  if (!isTauri()) return;
   void invoke("account_pinned_save", { pinned: list }).catch((e) =>
     console.warn("can't save the pinned devices", e),
   );

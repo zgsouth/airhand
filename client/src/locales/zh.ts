@@ -16,7 +16,6 @@ export default {
   "common.copy": "复制",
   "common.copied": "已复制",
   "common.copyFailed": "复制失败，请手动复制",
-  "tabs.web": "网页控制台",
   "common.change": "更换",
 
   // 标签栏（也是窗口的标题栏）
@@ -61,7 +60,6 @@ export default {
   "server.useDefault": "恢复默认",
   "server.useDefaultHint": "填上编译进程序的服务器地址和指纹",
   "server.save": "保存",
-  "server.webHint": "网页控制台的服务器由部署时的设置决定（AIRHAND_SERVER），不能在这里修改",
 
   // 本机（仅桌面端）
   "host.title": "本机",
@@ -118,7 +116,6 @@ export default {
   "settings.language": "语言",
   "settings.name": "本机名称",
   "settings.nameHint": "对方电脑上显示的这台设备的名字（计算机名）",
-  "settings.nameHintWeb": "对方电脑上显示的控制端名称（AIRHAND_NAME）",
   "theme.system": "跟随系统",
   "theme.light": "浅色",
   "theme.dark": "深色",
@@ -191,7 +188,6 @@ export default {
   "security.forget": "全部忘掉",
   "settings.userInstall": "仅为当前用户安装：不能控制锁屏、登录界面和 UAC 确认框。要控制它们，请重新运行安装程序，选择为所有用户安装。",
   "about.desktop": "桌面版 v{version}",
-  "about.web": "网页控制台 v{version}",
   "about.tagline": "高性能、低延迟的远程桌面",
   "about.uninstall": "卸载 Airhand…",
   "about.uninstallHint": "删除 Airhand 和它在这台 Mac 上的所有数据",
@@ -330,9 +326,7 @@ export default {
 
   // 我的设备（主页下面）
   "devices.title": "我的设备",
-  "devices.recent": "最近连接",
   "devices.none": "还没有连接记录",
-  "devices.hintWeb": "记录仅在当前页面保留，刷新后清空",
   "devices.empty": "连接成功后，设备会自动保存在这里，方便下次连接。",
   "devices.clearSearch": "清除搜索",
   "devices.search": "搜索名称或控制码",
@@ -411,7 +405,7 @@ export default {
   "session.popIn": "放回主窗口",
   "session.inWindow": "在单独的窗口里",
   "session.popOutHint": "点显示器右边的按钮可以把它放到单独的窗口里：拖到本机的另一个显示器上，再全屏",
-  "session.popOutFailed": "打不开新窗口（网页版请允许这个网站弹出窗口）",
+  "session.popOutFailed": "打不开新窗口",
   "session.popoutClosedHint": "可以在主窗口里重新连接",
   "session.quality": "画质",
   "session.shortcuts": "发送快捷键",
@@ -426,16 +420,12 @@ export default {
   "session.clipboard": "剪贴板",
   "session.clipSync": "双向同步剪贴板",
   "session.clipSyncHint": "复制的文本自动出现在另一端",
-  "session.clipSyncHintWeb": "对方复制的文本会复制到这里；这里复制的文本在回到本页面时发过去（浏览器询问时请允许访问剪贴板）",
   "session.clipType": "以键盘输入方式发送剪贴板",
   "session.clipTypeHint": "适用于登录框等禁止粘贴的地方",
   "session.clipFilesHint": "复制的文件也能粘贴过去：粘贴时才传（文件夹也行）",
-  "session.clipFilesHintWeb": "这里复制的文件：在画面上粘贴，或者拖到画面上（文件夹只能拖），再到对方那里粘贴；对方复制的文件会提示下载",
   "session.remoteFiles": (p) => `对方复制了 ${p.n} 项：${p.names}`,
   "session.download": "下载",
   "session.downloading": "正在下载 {pct}%",
-  "session.filesOffered": "已放进对方的剪贴板，到对方那里粘贴即可",
-  "session.dropFiles": "松开鼠标，放进对方的剪贴板",
   "session.sound": "声音",
   "session.soundMuted": "声音（本机不播放）",
   "session.playSound": "播放远程声音",
@@ -557,7 +547,7 @@ export default {
   "mic.busy": "另一个控制端正在用对方的麦克风，它关掉之后自动换成你",
   "mic.failed": "对方电脑打不开 {device}，正在重试（{detail}）",
   "mic.local.unsupported": "本机无法采集或编码麦克风声音",
-  "mic.local.denied": "没有允许使用麦克风：请在浏览器的网站设置或系统的隐私设置里允许",
+  "mic.local.denied": "没有获得麦克风权限：请在系统隐私设置里允许",
   "mic.local.noDevice": "本机没有可用的麦克风",
   "mic.local.failed": "无法打开本机麦克风",
 
@@ -685,16 +675,9 @@ export default {
   "fileError.tooMany": "文件夹里的东西太多了",
   "fileError.closed": "连接断了",
 
-  // 网页版用不了时的说明
-  "web.insecure.title": "请通过 HTTPS 打开",
-  "web.insecure.body": "浏览器只在安全的页面（HTTPS 或 localhost）上提供视频解码等功能。这个端口同样支持 HTTPS：",
-  "web.insecure.cert": "使用的是自签名证书，浏览器第一次会提示连接不安全，选择继续访问即可。",
-  "web.unsupported.title": "不支持这个浏览器",
-  "web.unsupported.body": "控制台需要 WebCodecs 视频解码，请使用较新版本的 Chrome、Edge、Safari 或 Firefox。",
-
   // 问题（类型，见 Rust 的 problem.rs）：与中转服务器的连接
   "problem.serverUnreachable": "无法连接服务器：{detail}",
-  "problem.certMismatch": "服务器证书与固定的指纹（或第一次连接时记住的证书）不一致，连接可能被人拦截。服务器确实换了证书的话，填上新证书的指纹（桌面版在设置 → 服务器里修改，或者删掉 config.toml 里记住的 [server_trust]；网页控制台是 AIRHAND_SERVER_FP / server-trust.txt）",
+  "problem.certMismatch": "服务器证书与固定的指纹（或第一次连接时记住的证书）不一致，连接可能被人拦截。服务器确实换了证书的话，填上新证书的指纹（在设置 → 服务器里修改，或者删掉 config.toml 里记住的 [server_trust]）",
   "problem.incompatible": (p) =>
     Number(p.server) > Number(p.client) ? "与服务器版本不兼容：服务器较新，请更新 Airhand" : "与服务器版本不兼容：服务器较旧，请更新服务器",
   "problem.serverLost": "与服务器的连接已断开：{detail}",
@@ -726,7 +709,6 @@ export default {
   "problem.noClipboardText": "本机剪贴板没有文本",
   "problem.failed": "出错了：{detail}",
   "problem.consoleLost": "与 Airhand 控制端服务的连接断开了",
-  "problem.clipboardBlocked": "浏览器不允许读取剪贴板，请在地址栏的网站设置里允许访问剪贴板",
   // 账号（account-api）
   "account.title": "账号",
   "account.signedOut": "登录后可以看到同一个账号下的其他设备，点一下就能连",

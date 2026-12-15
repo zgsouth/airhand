@@ -1,5 +1,4 @@
-// 控制台和控制端服务之间的连接，桌面版和网页版共用：两边只是 WebSocket 的地址不同
-// （backend/tauri.ts：本程序只监听 127.0.0.1 的服务；backend/web.ts：airhand-web），再加上各自的功能。
+// 控制台和控制端服务之间的连接（本机 127.0.0.1 的服务，见 backend/tauri.ts）。
 //
 // 协议见 crates/airhand-link/src/console.rs。WebSocket、画面和声音的解码、绘制都在 Worker 里（console-worker.ts），
 // 这里（主线程）只处理 JSON：
@@ -7,7 +6,7 @@
 //   命令都经同一个 Worker、同一条 WebSocket，按调用的先后到达；
 // * 会话的画面是一个 canvas：交给 Worker（transferControlToOffscreen）之后由它绘制，这边是 MediaView；
 // * 画面确认由 Worker 收到画面时自己发（二进制，见 ack.ts）；
-// * 显示的延迟 = 控制端服务到被控端的往返 + 这里到控制端服务的往返（网页版是网络，桌面版是本机）。
+// * 显示的延迟 = 控制端服务到被控端的往返 + 这里到控制端服务的往返（本机）。
 import type {
   AppInfo,
   Codec,

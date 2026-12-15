@@ -1,18 +1,14 @@
 // 与 Rust 端的命令 / 数据结构一一对应。
 //
-// 控制台有两种运行方式，界面完全相同（见 Backend）。会话都走同一种 WebSocket（console.ts，协议见
-// crates/airhand-link/src/console.rs），只是连的地方不同：
-// * 桌面版：Tauri 窗口，连本程序只监听 127.0.0.1 的服务；窗口、我的设备这些走 invoke（backend/tauri.ts）；
-// * 网页版：浏览器打开 airhand-web（web/）的端口，连它的 `/ws`（backend/web.ts）。
+// 控制台只保留桌面客户端：Tauri 窗口连本程序只监听 127.0.0.1 的服务（console.ts，协议见
+// crates/airhand-link/src/console.rs）；窗口、"我的设备"这些走 invoke（backend/tauri.ts）。
 //
 // 对会话的操作是 Command（与 Rust 的 airhand_link::controller::Command 相同，Android 也一样），
 // 画面 / 光标 / 声音是媒体包（见 media.ts）。样例见 crates/airhand-link/tests/protocol.json。
 //
 // 和 Rust 之间的 JSON 全都是 camelCase：字段名、枚举值（"h264"、"android"、"quickSettings"），
 // 带字段的联合类型用一个字段标明是哪一种（命令 cmd、事件和输入 type、问题和提示 kind）。
-import { isTauri } from "@tauri-apps/api/core";
 import { tauriBackend } from "./backend/tauri";
-import { webBackend } from "./backend/web";
 import type { MediaView, ViewOutput } from "./console";
 import type { LocalFiles } from "./files";
 import type { Lang } from "./i18n";
@@ -127,10 +123,8 @@ export type Problem =
   | { kind: "noClipboardText" }
   | { kind: "failed"; detail: string }
   // 只在控制台里产生（Rust 端没有）
-  /** 与控制端服务（桌面版：本程序；网页版：airhand-web）的连接断了 */
-  | { kind: "consoleLost" }
-  /** 浏览器不允许读取剪贴板 */
-  | { kind: "clipboardBlocked" };
+  /** 与控制端服务的连接断了 */
+  | { kind: "consoleLost" };
 
 /** 被控端发来的提示，与 Rust 端 airhand_link::controller::NoticeView 对应 */
 export type RemoteNotice =
@@ -158,7 +152,7 @@ export interface AppInfo {
   /** 被控端看到的本控制端名称（桌面版是计算机名） */
   hostname: string;
   lang: Lang;
-  /** 配置文件（也保存着"我的设备"）的路径；网页版没有 */
+  /** 配置文件（也保存着"我的设备"）的路径 */
   configPath?: string | null;
 }
 
@@ -288,7 +282,7 @@ export interface LocalHost {
   run(action: HostAction): Promise<void>;
 }
 
-/** 桌面版：在控制台里改中转服务器的设置（网页版的服务器由部署时的环境变量决定，不能在页面里改） */
+/** 桌面版：在控制台里改中转服务器的设置 */
 export interface ServerSettings {
   get(): Promise<ServerConfig>;
   /**
@@ -313,7 +307,7 @@ export interface SavedDevice {
   lastUsed: number;
   /** 上次用的画质 */
   quality: QualitySettings | null;
-  /** 上次用的鼠标模式；没有（自动、之前的版本、网页版刚记下的）就是自动 */
+  /** 上次用的鼠标模式；没有（自动、之前的版本）就是自动 */
   mouse?: MouseMode | null;
   /** 操作这台 Mac 时互换物理 Ctrl 和 Command 键，默认关闭 */
   swapCtrlCommand?: boolean;
@@ -512,7 +506,7 @@ export type SessionEvent =
   /** 第 stream 路画面的编码器 */
   | { type: "encoder"; stream: number; codec: Codec; name: string; hardware: boolean; width: number; height: number }
   | { type: "notice"; notice: RemoteNotice }
-  /** 被控端复制的文本（只有网页版会收到，由 backend/web.ts 处理） */
+  /** 被控端复制的文本 */
   | { type: "clipboard"; text: string }
   /** 被控端能不能接本机的麦克风：会话开始时一次，之后有变化再来；对方的版本旧时没有。detail：出错时的技术信息 */
   | { type: "mic"; state: MicState; detail: string | null }
@@ -525,7 +519,7 @@ export type SessionEvent =
   | { type: "gamepad"; state: GamepadSupport; detail: string | null }
   /** 游戏让第 pad 个手柄震动：大马达、小马达 0-255，照着震到下一次；都是 0 是停下 */
   | { type: "rumble"; pad: number; large: number; small: number }
-  /** 被控端复制了文件（只有网页版会收到；桌面版直接放进本机剪贴板）：要内容时用 remoteList / remoteRead 取 */
+  /** 被控端复制了文件（桌面版直接放进本机剪贴板）：要内容时用 remoteList / remoteRead 取 */
   | { type: "clipboardFiles"; clip: number; items: FileEntry[] }
   /** 剪贴板里的文件传不了（被控端那边的、这边的）：哪个文件、为什么 */
   | { type: "fileError"; name: string; error: FileError }
@@ -601,11 +595,11 @@ export type Command =
   /** 打开 / 关闭被控端的防窥模式，实际保护范围由对方的 privacy 状态说明 */
   | { cmd: "privacy"; sid: number; on: boolean }
   | { cmd: "extend"; sid: number; on: boolean }
-  /** 把这里复制的文本发给被控端（网页版：浏览器自己读剪贴板） */
+  /** 把这里复制的文本发给被控端 */
   | { cmd: "clipboard"; sid: number; text: string }
   /** 打开 / 关闭剪贴板同步 */
   | { cmd: "clipboardSync"; sid: number; enabled: boolean }
-  /** 这里的剪贴板换成了文件以外的东西：之前公告的文件不再是最新的（网页版） */
+  /** 这里的剪贴板换成了文件以外的东西：之前公告的文件不再是最新的 */
   | { cmd: "clipboardCleared"; sid: number }
   /** 收到了第 seq 帧画面（累积确认；控制台的 Worker 收到画面时自己发，走二进制，见 ack.ts） */
   | { cmd: "ack"; sid: number; seq: number; stream?: number }
@@ -629,10 +623,9 @@ export interface PopoutFrames {
   close(label: string): Promise<void>;
 }
 
-/** 控制台与控制端服务之间的通道。会话的部分两种运行方式共用（console.ts 的 ConsoleLink） */
+/** 控制台与控制端服务之间的通道 */
 export interface Backend {
-  /** desktop = 桌面版（Tauri 窗口）；web = 网页版（浏览器） */
-  readonly kind: "desktop" | "web";
+  readonly kind: "desktop";
   appInfo(): Promise<AppInfo>;
   serverStatus(): Promise<ServerState>;
   /** 返回取消订阅的函数 */
@@ -658,25 +651,25 @@ export interface Backend {
   localClipboardText(): Promise<string>;
   /** 切换界面语言（桌面版同时作用于托盘菜单） */
   setLanguage(lang: Lang): Promise<void>;
-  /** 记下选的外观（桌面版：config.toml，窗口本身也跟着换；网页版：localStorage）。界面由 theme.ts 切换 */
+  /** 记下选的外观（config.toml，窗口本身也跟着换）。界面由 theme.ts 切换 */
   setTheme(theme: ThemePref): Promise<void>;
   /** 语言被切换（包括在托盘菜单里切换） */
   onLangChanged(cb: (lang: Lang) => void): () => void;
-  /** 让窗口全屏（桌面版；网页版只有网页全屏，什么也不做） */
+  /** 让窗口全屏 */
   setWindowFullscreen(on: boolean): Promise<void>;
   /** 窗口退出了全屏（例如按了系统快捷键） */
   onWindowFullscreenExit(cb: () => void): () => void;
   /**
-   * 把系统指针移到主窗口网页里的 (x, y)（CSS 像素），见 scroll-style.ts 的边缘模式。只有桌面版（网页不能移动系统指针）；
+   * 把系统指针移到主窗口网页里的 (x, y)（CSS 像素），见 scroll-style.ts 的边缘模式；
    * 系统不让移（Linux 的 Wayland）时 reject
    */
   readonly warpPointer?: (x: number, y: number) => Promise<void>;
   /**
-   * 弹出窗口（把对方的一个显示器放到单独的窗口里，见 popout.ts）的全屏、关闭：桌面版按窗口的 label 由 Rust 处理
-   * （网页全屏不会让 WebView2 的窗口变大，window.close 在 macOS、Linux 上关不掉窗口）；网页版没有，用浏览器自己的
+   * 弹出窗口（把对方的一个显示器放到单独的窗口里，见 popout.ts）的全屏、关闭：按窗口的 label 由 Rust 处理
+   * （网页全屏不会让 WebView2 的窗口变大，window.close 在 macOS、Linux 上关不掉窗口）
    */
   readonly popouts?: PopoutFrames;
-  /** 我的设备（桌面版：config.toml 里的）。返回 null 表示不能保存（网页版：只在本页面的内存里） */
+  /** 我的设备（config.toml 里的） */
   loadDevices(): Promise<SavedDevice[] | null>;
   /** 保存整个列表 */
   saveDevices(devices: SavedDevice[]): Promise<void>;
@@ -699,13 +692,13 @@ export interface Backend {
     len: number,
   ): Promise<Uint8Array>;
   remoteClose(sid: number, file: number): void;
-  /** 桌面版的无边框窗口（标题栏和窗口按钮由界面自己画）；网页版在浏览器里，为 null */
+  /** 无边框窗口（标题栏和窗口按钮由界面自己画） */
   readonly frame: WindowFrame | null;
-  /** 自建更新（只有桌面版）：版本清单和安装包都在自己的 account-api 上，见 lib/update.ts */
+  /** 自建更新：版本清单和安装包都在自己的 account-api 上，见 lib/update.ts */
   readonly updates?: Updates;
-  /** 改中转服务器的设置（只有桌面版） */
+  /** 改中转服务器的设置 */
   readonly serverSettings?: ServerSettings;
-  /** 本机的被控端（只有桌面版；网页版的控制端不能被控制） */
+  /** 本机的被控端 */
   readonly host?: LocalHost;
 }
 
@@ -768,7 +761,7 @@ export interface WindowFrame {
   onCloseRequested(cb: () => boolean): () => void;
 }
 
-export const api: Backend = isTauri() ? tauriBackend() : webBackend();
+export const api: Backend = tauriBackend();
 
 /** Rust 命令失败时返回的是 Problem；其它异常（例如前端自己抛出的）包装成 failed */
 export function toProblem(e: unknown): Problem {

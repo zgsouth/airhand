@@ -1,6 +1,6 @@
 // 全局状态：标签（主页 / 多屏总览 / 会话）、设置页、我的设备、本机（被控端）、服务器状态等。
 // "我的设备"保存在 config.toml 里（见 actions.ts 的 saveDevices）；画面增强、本地光标、滚屏方式、悬浮条位置是这台电脑自己显示的偏好，
-// 和对方无关，存在 WebView / 浏览器的 localStorage 里；其余只在控制台打开期间有效。
+// 和对方无关，存在 Rust 的 prefs.json 里（见 prefs.ts）；其余只在控制台打开期间有效。
 import { useCallback, useSyncExternalStore } from "react";
 import type { AppInfo, Codec, HostState, Problem, QualitySettings, SavedDevice, ServerState } from "./api";
 import type { ExtensionChoice, ResolutionDraft } from "./connection-form";
@@ -9,6 +9,7 @@ import { ENHANCE_LEVELS, type EnhanceLevel } from "./enhance";
 import { SCROLL_STYLES, type ScrollStyle } from "./scroll-style";
 import { DEFAULT_PRESET, type PresetId } from "./presets";
 import { baseUrl, type AccountDevice, type AccountErrorKind } from "./account";
+import { getPref, setPref } from "./prefs";
 import type { DesktopMode, RemoteSession } from "./session";
 import type { TerminalSession } from "./terminal";
 import { TOOLBAR_EDGES, type ToolbarEdge } from "./toolbar";
@@ -41,7 +42,7 @@ export interface AccountState {
   loaded: boolean;
   /** 本机登记状态：true = 已登记，字符串 = 没登记上的原因 */
   self: boolean | string | null;
-  /** 置顶的设备（device_uuid）。只存在本机的 localStorage 里，不跟账号同步 */
+  /** 置顶的设备（device_uuid）。只存在本机的 pinned.json 里，不跟账号同步 */
   pinned: string[];
   error: { kind: AccountErrorKind; detail: string } | null;
 }
@@ -113,7 +114,7 @@ interface State {
   recent: Recent[];
   /** 我的设备：连接过的电脑，最近连过的在前面 */
   devices: SavedDevice[];
-  /** 我的设备能不能保存（桌面版：config.toml）；网页版只在本页面的内存里 */
+  /** 我的设备能不能保存（config.toml） */
   devicesSaved: boolean;
   confirm: Confirm;
   /** 账号服务（见 lib/account.ts）：登录状态和同账号的设备 */
@@ -130,7 +131,7 @@ interface State {
    */
   switchingServer: boolean;
   app: AppInfo | null;
-  /** 本机的被控端（桌面版）；网页版、还没读到时为 null */
+  /** 本机的被控端；还没读到时为 null */
   host: HostState | null;
   decoders: Codec[];
   immersive: boolean;
@@ -154,50 +155,30 @@ const TOOLBAR_EDGE_KEY = "airhand.toolbarEdge";
 
 /** 没设置过或无法读取时，仍然从顶部唤出。 */
 function loadToolbarEdge(): ToolbarEdge {
-  try {
-    const v = globalThis.localStorage?.getItem(TOOLBAR_EDGE_KEY);
-    return TOOLBAR_EDGES.find((edge) => edge === v) ?? "top";
-  } catch {
-    return "top";
-  }
+  const v = getPref(TOOLBAR_EDGE_KEY);
+  return TOOLBAR_EDGES.find((edge) => edge === v) ?? "top";
 }
 
 /** 上次选的画面增强（读不到就是关） */
 export function loadEnhance(): EnhanceLevel {
-  try {
-    const v = globalThis.localStorage?.getItem(ENHANCE_KEY);
-    return ENHANCE_LEVELS.find((l) => l === v) ?? "off";
-  } catch {
-    return "off";
-  }
+  const v = getPref(ENHANCE_KEY);
+  return ENHANCE_LEVELS.find((l) => l === v) ?? "off";
 }
 
 /** 本地光标的设置（读不到就是打开） */
 export function loadLocalCursor(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(LOCAL_CURSOR_KEY) !== "0";
-  } catch {
-    return true;
-  }
+  return getPref(LOCAL_CURSOR_KEY) !== "0";
 }
 
 /** 滚屏方式的设置（读不到就是自动滚动） */
 export function loadScrollStyle(): ScrollStyle {
-  try {
-    const v = globalThis.localStorage?.getItem(SCROLL_STYLE_KEY);
-    return SCROLL_STYLES.find((m) => m === v) ?? "auto";
-  } catch {
-    return "auto";
-  }
+  const v = getPref(SCROLL_STYLE_KEY);
+  return SCROLL_STYLES.find((m) => m === v) ?? "auto";
 }
 
-/** 记下这台电脑的显示偏好 */
+/** 记下这台电脑的显示偏好（存 Rust，见 prefs.ts） */
 function saveLocal(key: string, value: string) {
-  try {
-    globalThis.localStorage?.setItem(key, value);
-  } catch {
-    // 存不了（例如浏览器禁用了存储）：只在这次有效
-  }
+  setPref(key, value);
 }
 
 export const emptyDraft = (): Draft => ({

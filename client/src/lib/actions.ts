@@ -487,7 +487,7 @@ export async function connectAccountDevice(
 /**
  * 置顶 / 取消置顶一台账号设备。
  *
- * 只记在这台电脑上（localStorage，见 store 的 setPinned），不发给账号服务——
+ * 只记在这台电脑上（pinned.json，见 account.ts），不发给账号服务——
  * 从别的机器登录看到的是它自己的顺序。
  */
 export function togglePinned(device: account.AccountDevice) {
@@ -495,7 +495,6 @@ export function togglePinned(device: account.AccountDevice) {
   const has = pinned.includes(device.device_uuid);
   const next = has ? pinned.filter((x) => x !== device.device_uuid) : [...pinned, device.device_uuid];
   store.setPinned(next);
-  // 存进 Rust（pinned.json）：隐私模式下 localStorage 重启就没了
   account.savePinnedDevices(next);
 }
 
