@@ -112,10 +112,11 @@ TEAM_ID=<团队 ID> EXPORT_METHOD=development AIRHAND_SERVER=... AIRHAND_SERVER_
 # EXPORT_METHOD 还可以是 ad-hoc（登记过的设备）、app-store-connect（TestFlight / App Store）、enterprise
 ```
 
-在仓库根目录也可以用 macOS 一条龙脚本顺带打 iOS（会先打 dmg，再打 ipa；`.build-env` 里的变量同样生效）：
+在仓库根目录也可以用 macOS 一条龙脚本打 iOS（`.build-env` 里的变量同样生效）：
 
 ```bash
-./scripts/build-macos.sh --ios
+./scripts/build-macos.sh --ios    # 只打 iOS（ipa），不编桌面版
+./scripts/build-macos.sh --all    # 同时打 macOS（dmg）和 iOS（ipa）
 # 需要正式签名就在 .build-env 里加 TEAM_ID=团队ID、EXPORT_METHOD=development
 ```
 

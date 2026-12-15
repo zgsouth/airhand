@@ -3,12 +3,13 @@
 # 体检环境 → 拉代码 → 同步依赖 → 导入签名证书 → 编译 → 校验产物。
 #
 # 用法（在仓库根目录）：
-#   ./scripts/build-macos.sh              # 拉代码 → 同步依赖 → 导入证书 → 打包 dmg
+#   ./scripts/build-macos.sh              # 只打 macOS（.app + dmg）
+#   ./scripts/build-macos.sh --ios        # 只打 iOS（ipa，要完整 Xcode + xcodegen，不编桌面版）
+#   ./scripts/build-macos.sh --all        # 同时打 macOS 和 iOS
 #   ./scripts/build-macos.sh --no-pull    # 不拉代码，直接打包（改完代码想快速看效果）
-#   ./scripts/build-macos.sh --check      # 只体检环境（含签名证书），不编译、不改钥匙串
-#   ./scripts/build-macos.sh --ios        # 额外打 ipa（要完整 Xcode + xcodegen）
-#   ./scripts/build-macos.sh --clean      # 先清掉 target 再打（换依赖、编译出怪问题时用）
-#   ./scripts/build-macos.sh --no-upload  # 打完不自动上传发布（默认会传到 AIRHAND_ACCOUNT_API）
+#   ./scripts/build-macos.sh --check      # 只体检环境（含签名证书 / iOS 工具链），不编译、不改钥匙串
+#   ./scripts/build-macos.sh --clean      # 先清掉 target 再打（换依赖、编译出怪问题时用；只影响桌面版）
+#   ./scripts/build-macos.sh --no-upload  # 打完不自动上传发布（默认会把 dmg 传到 AIRHAND_ACCOUNT_API）
 #
 # 必须提供三个构建期变量（客户端的服务器地址是编译时烧进去的，不设就是空值）：
 #   AIRHAND_SERVER         192.168.110.176:4433        中转服务器，host:port
@@ -25,9 +26,9 @@
 #   AIRHAND_RELEASE_MANDATORY 1 = 强制更新（默认 0）
 #   AIRHAND_RELEASE_TOKEN   上传凭证（管理台「发布管理 → 上传凭证」创建，带有效期）；
 #                           不设就跳过自动上传，仍可 --no-upload 显式跳过
-#   TEAM_ID                --ios 用：Apple 开发者团队 ID；设了会用 Xcode 自动签名导出可直接安装的 ipa，
+#   TEAM_ID                --ios / --all 用：Apple 开发者团队 ID；设了会用 Xcode 自动签名导出可直接安装的 ipa，
 #                          不设则生成只做 ad-hoc 签名的 ipa（需自行重签名安装）
-#   EXPORT_METHOD          --ios + TEAM_ID 用：development（默认）/ ad-hoc / app-store-connect / enterprise
+#   EXPORT_METHOD          --ios / --all + TEAM_ID 用：development（默认）/ ad-hoc / app-store-connect / enterprise
 #
 # 也可以写进仓库根目录的 .build-env（不进 Git），内容形如：
 #   AIRHAND_SERVER=192.168.110.176:4433
@@ -64,6 +65,7 @@ unset _d
 
 PULL=1
 UPLOAD=1
+MACOS=1
 IOS=0
 CLEAN=0
 CHECK=0
@@ -71,7 +73,8 @@ for arg in "$@"; do
   case "$arg" in
     --no-pull) PULL=0 ;;
     --no-upload) UPLOAD=0 ;;
-    --ios) IOS=1 ;;
+    --ios) MACOS=0; IOS=1 ;;
+    --all) MACOS=1; IOS=1 ;;
     --clean) CLEAN=1 ;;
     --check) CHECK=1 ;;
     -h|--help) sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d'; exit 0 ;;
@@ -349,31 +352,37 @@ prepare_signing() {
   say "${GRN}✓ 证书已导入登录钥匙串并设为信任${RST}"
 }
 
-step "检查签名证书"
-if [ "$CHECK" = 1 ]; then
-  # 体检模式只读：不导入、不改钥匙串
-  P12_FOR_CHECK="$(find_p12 || true)"
-  CN_FOR_CHECK=""
-  if [ -n "$P12_FOR_CHECK" ]; then
-    say "cert：${P12_FOR_CHECK#"$ROOT"/}"
-    CN_FOR_CHECK="$(p12_subject_cn "$P12_FOR_CHECK" "${AIRHAND_CERT_PASSWORD:-}")"
-    [ -n "$CN_FOR_CHECK" ] && say "证书名：$CN_FOR_CHECK"
+if [ "$MACOS" = 1 ]; then
+  step "检查签名证书"
+  if [ "$CHECK" = 1 ]; then
+    # 体检模式只读：不导入、不改钥匙串
+    P12_FOR_CHECK="$(find_p12 || true)"
+    CN_FOR_CHECK=""
+    if [ -n "$P12_FOR_CHECK" ]; then
+      say "cert：${P12_FOR_CHECK#"$ROOT"/}"
+      CN_FOR_CHECK="$(p12_subject_cn "$P12_FOR_CHECK" "${AIRHAND_CERT_PASSWORD:-}")"
+      [ -n "$CN_FOR_CHECK" ] && say "证书名：$CN_FOR_CHECK"
+    fi
+    if [ -n "${AIRHAND_SIGN_IDENTITY:-}" ] && [ -n "$(identity_line "$AIRHAND_SIGN_IDENTITY")" ]; then
+      say "${GRN}✓ 钥匙串里有身份「$AIRHAND_SIGN_IDENTITY」（构建会用它）${RST}"
+    elif [ -n "$CN_FOR_CHECK" ] && [ -n "$(identity_line "$CN_FOR_CHECK")" ]; then
+      say "${GRN}✓ 钥匙串里有身份「$CN_FOR_CHECK」（构建会用它）${RST}"
+    elif [ -n "$P12_FOR_CHECK" ]; then
+      warn "钥匙串里还没有这张证书，构建时会自动导入"
+    else
+      warn "signing/ 里没有 .p12：构建会用 ad-hoc（每次重编权限都要重授权）"
+    fi
+    step "体检结束（--check，不编译）"
+    exit 0
   fi
-  if [ -n "${AIRHAND_SIGN_IDENTITY:-}" ] && [ -n "$(identity_line "$AIRHAND_SIGN_IDENTITY")" ]; then
-    say "${GRN}✓ 钥匙串里有身份「$AIRHAND_SIGN_IDENTITY」（构建会用它）${RST}"
-  elif [ -n "$CN_FOR_CHECK" ] && [ -n "$(identity_line "$CN_FOR_CHECK")" ]; then
-    say "${GRN}✓ 钥匙串里有身份「$CN_FOR_CHECK」（构建会用它）${RST}"
-  elif [ -n "$P12_FOR_CHECK" ]; then
-    warn "钥匙串里还没有这张证书，构建时会自动导入"
-  else
-    warn "signing/ 里没有 .p12：构建会用 ad-hoc（每次重编权限都要重授权）"
-  fi
+
+  prepare_signing
+  describe_signing
+elif [ "$CHECK" = 1 ]; then
+  # 只打 iOS 时不需要 macOS 签名证书，工具链检查已在上文完成
   step "体检结束（--check，不编译）"
   exit 0
 fi
-
-prepare_signing
-describe_signing
 
 # ---------- 拉代码 ----------
 if [ "$PULL" = 1 ]; then
@@ -403,7 +412,12 @@ else
   step "跳过同步（--no-pull），当前 $(git rev-parse --short HEAD)"
 fi
 
-# ---------- 依赖 ----------
+# ---------- 依赖与桌面版（只有 MACOS=1 才做；--ios 只打 iOS） ----------
+APP=""
+DMG=""
+IPA=""
+
+if [ "$MACOS" = 1 ]; then
 step "同步依赖"
 
 # package-lock 变了才重装：把锁文件的哈希存在 node_modules 里
@@ -478,6 +492,9 @@ if [ -n "$DMG" ]; then
 else
   warn "没找到 dmg（只有 .app）。要单独出安装包就再跑一次，或检查上面 --bundles 的输出"
 fi
+else
+  step "跳过桌面版（只打 iOS）"
+fi
 
 if [ "$IOS" = 1 ]; then
   step "编译 iOS"
@@ -497,11 +514,13 @@ if [ "$IOS" = 1 ]; then
   say "${GRN}✓ ipa：$IPA${RST}（$(du -h "$IPA" | awk '{print $1}')）"
 fi
 
-# ---------- 发布到账号服务 ----------
+# ---------- 发布到账号服务（只发布 macOS dmg） ----------
 step "发布 macOS 版本"
 VER="$(node -e "console.log(require('./client/src-tauri/tauri.conf.json').version)")"
 PUBLISHED_URL=""
-if [ "$UPLOAD" = 0 ]; then
+if [ "$MACOS" = 0 ]; then
+  say "只打 iOS，跳过 macOS 发布"
+elif [ "$UPLOAD" = 0 ]; then
   say "跳过上传（--no-upload）"
 elif [ -z "$DMG" ]; then
   warn "没有 dmg，跳过发布 $VER"
@@ -577,18 +596,22 @@ if [ -n "$TAG" ] && [ "v$VER" != "$TAG" ]; then
 fi
 abs_path() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$ROOT" "$1" ;; esac; }
 say "打包路径（不自动安装）："
-say "  app：$(abs_path "$APP")"
-if [ -n "$DMG" ]; then say "  dmg：$(abs_path "$DMG")"; fi
-if [ -n "${IPA:-}" ]; then say "  ipa：$(abs_path "$IPA")"; fi
-if [ -z "$SIGN_LINE" ]; then
-  say "临时签名：每次重编后要去 系统设置 → 隐私与安全性 → 屏幕录制 / 辅助功能 / 输入监控 重新授权"
-else
-  say "固定签名：第一次授权一次，之后覆盖安装都保留"
+if [ "$MACOS" = 1 ]; then
+  say "  app：$(abs_path "$APP")"
+  if [ -n "$DMG" ]; then say "  dmg：$(abs_path "$DMG")"; fi
 fi
-if [ -n "$PUBLISHED_URL" ]; then
-  say "已上传发布：$PUBLISHED_URL"
-elif [ -n "${AIRHAND_ACCOUNT_API:-}" ] && [ -n "${AIRHAND_RELEASE_TOKEN:-}" ]; then
-  say "发布：把 dmg 传到管理台 ${AIRHAND_ACCOUNT_API}/admin → 发布管理"
-else
-  say "发布：把 dmg 传到管理台 /admin → 发布管理（自动上传需要 .build-env 里同时配 AIRHAND_ACCOUNT_API 和 AIRHAND_RELEASE_TOKEN）"
+if [ -n "$IPA" ]; then say "  ipa：$(abs_path "$IPA")"; fi
+if [ "$MACOS" = 1 ]; then
+  if [ -z "$SIGN_LINE" ]; then
+    say "临时签名：每次重编后要去 系统设置 → 隐私与安全性 → 屏幕录制 / 辅助功能 / 输入监控 重新授权"
+  else
+    say "固定签名：第一次授权一次，之后覆盖安装都保留"
+  fi
+  if [ -n "$PUBLISHED_URL" ]; then
+    say "已上传发布：$PUBLISHED_URL"
+  elif [ -n "${AIRHAND_ACCOUNT_API:-}" ] && [ -n "${AIRHAND_RELEASE_TOKEN:-}" ]; then
+    say "发布：把 dmg 传到管理台 ${AIRHAND_ACCOUNT_API}/admin → 发布管理"
+  else
+    say "发布：把 dmg 传到管理台 /admin → 发布管理（自动上传需要 .build-env 里同时配 AIRHAND_ACCOUNT_API 和 AIRHAND_RELEASE_TOKEN）"
+  fi
 fi
