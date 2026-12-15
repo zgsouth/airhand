@@ -158,6 +158,17 @@
   }
   .token-code { font: 12px ui-monospace, Consolas, monospace; color: #2b3446; }
   .token-table td { vertical-align: middle; }
+  /* 软件列表：一个软件一个 tab */
+  .app-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .app-tabs:empty { display: none; }
+  .app-tabs button {
+    border: 1px solid var(--line); background: #f8fafd; color: #4b5563; padding: 6px 12px;
+    border-radius: 999px; font-size: 13px; cursor: pointer; white-space: nowrap;
+  }
+  .app-tabs button:hover { border-color: #c6d4ee; }
+  .app-tabs button.on { background: #eef3ff; color: var(--brand); border-color: #b9cdf7; font-weight: 600; }
+  .app-tabs .ver { color: var(--dim); font-weight: 400; margin-left: 4px; font-size: 12px; }
+  .app-tabs button.on .ver { color: var(--brand); }
 </style>
 </head>
 <body>
@@ -329,6 +340,7 @@
           <h2 style="margin:0">已上传的软件</h2>
           <button id="appReload">刷新</button>
         </div>
+        <div id="appTabs" class="app-tabs"></div>
         <div id="appList"></div>
         <div class="msg" id="appMsg"></div>
       </div>
@@ -374,6 +386,7 @@ let devices = [];
 let releases = [];
 let policies = [];
 let apps = [];
+let selectedAppId = null;
 let uploadTokens = { release: [], apps: [] };
 let tab = 'devices';
 
@@ -408,6 +421,7 @@ function logout(note) {
   devices = [];
   releases = [];
   apps = [];
+  selectedAppId = null;
   uploadTokens = { release: [], apps: [] };
   show('panel', false);
   show('login', true);
@@ -840,71 +854,95 @@ function appFileUrl(a, f) {
   return /^https?:\/\//i.test(f.download_url || '') ? f.download_url : location.origin + f.download_path;
 }
 
+function renderAppCard(a) {
+  const pageUrl = appUrl(a, 'page');
+  const dlUrl = a.download_url || '';
+  const card = document.createElement('div');
+  card.className = 'app-card';
+  card.dataset.id = String(a.id);
+  const files = a.files || [];
+  const versionRows = files.length
+    ? files.map((f) => `<tr>
+        <td>${f.version ? 'v' + esc(f.version) : '未标版本'}${f.notes ? `<div class="app-file-notes">${esc(f.notes)}</div>` : ''}</td>
+        <td class="ellipsis" title="${esc(f.filename)}">${esc(f.filename)}</td>
+        <td style="white-space:nowrap">${fmtSize(f.size)}</td>
+        <td class="dev-time">${fmtTime(f.created_at)}</td>
+        <td>${f.downloads || 0}</td>
+        <td style="white-space:nowrap;text-align:right">
+          <button class="mini-btn" data-act="copy-file" data-url="${esc(appFileUrl(a, f))}">复制直链</button>
+          <a class="small-link" href="${esc(f.download_path)}" target="_blank" rel="noopener">打开</a>
+          <button class="mini-btn danger" data-act="delete-file" data-file="${f.id}">删除</button>
+        </td>
+      </tr>`).join('')
+    : '<tr><td colspan="6" class="empty" style="padding:16px 0">还没有安装包</td></tr>';
+  card.innerHTML = `
+    <div class="app-head">
+      <div>
+        <div class="app-title">${esc(a.name)} <span class="slug">/${esc(a.slug)}</span>${a.latest && a.latest.version ? ` <span class="pill on">v${esc(a.latest.version)}</span>` : ''}</div>
+        ${a.summary ? `<div class="app-summary">${esc(a.summary)}</div>` : ''}
+      </div>
+      <div class="app-ops">
+        <button class="mini-btn" data-act="copy-page" data-url="${esc(pageUrl)}">复制下载页</button>
+        <button class="mini-btn" data-act="copy-dl" data-url="${esc(dlUrl)}" ${dlUrl ? '' : 'disabled'}>复制直链</button>
+        <button class="mini-btn" data-act="edit">编辑信息</button>
+        <button class="mini-btn danger" data-act="delete-app">删除软件</button>
+      </div>
+    </div>
+    ${a.description ? `<div class="app-desc">${esc(appDescExcerpt(a.description))}${a.description.length > 200 ? '…' : ''}</div>` : ''}
+    ${a.homepage ? `<div class="app-meta">官网：<a href="${esc(a.homepage)}" target="_blank" rel="noopener">${esc(a.homepage)}</a></div>` : ''}
+    <div class="app-meta">下载页：<a href="${esc(a.page_path)}" target="_blank" rel="noopener">${esc(pageUrl)}</a></div>
+    <table class="app-files">
+      <thead><tr><th>版本</th><th>文件</th><th>大小</th><th>上传时间</th><th>下载</th><th></th></tr></thead>
+      <tbody>${versionRows}</tbody>
+    </table>
+    <div class="app-edit hidden">
+      <div class="grid">
+        <div><label>软件名称</label><input class="edit-name" type="text" value="${esc(a.name)}" /></div>
+        <div><label>标识 slug</label><input class="edit-slug" type="text" value="${esc(a.slug)}" /></div>
+        <div><label>官网</label><input class="edit-homepage" type="text" value="${esc(a.homepage || '')}" placeholder="https://..." /></div>
+        <div><label>一句话简介</label><input class="edit-summary" type="text" value="${esc(a.summary || '')}" /></div>
+        <div style="grid-column:1/-1"><label>详细介绍（支持 Markdown，图片可用 base64：![说明](data:image/png;base64,...)）</label><textarea class="edit-description" style="min-height:88px">${esc(a.description || '')}</textarea></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" data-act="save-edit">保存</button>
+        <button data-act="cancel-edit">取消</button>
+      </div>
+    </div>`;
+  return card;
+}
+
 function renderApps() {
+  const tabs = $('appTabs');
   const box = $('appList');
   $('appsCount').textContent = apps.length ? ` (${apps.length})` : '';
+  tabs.innerHTML = '';
   box.innerHTML = '';
   if (!apps.length) {
+    selectedAppId = null;
     box.innerHTML = '<div class="empty">还没有上传过软件</div>';
     return;
   }
+  if (!apps.some((a) => a.id === selectedAppId)) selectedAppId = apps[0].id;
   for (const a of apps) {
-    const pageUrl = appUrl(a, 'page');
-    const dlUrl = a.download_url || '';
-    const card = document.createElement('div');
-    card.className = 'app-card';
-    card.dataset.id = String(a.id);
-    const files = a.files || [];
-    const versionRows = files.length
-      ? files.map((f) => `<tr>
-          <td>${f.version ? 'v' + esc(f.version) : '未标版本'}${f.notes ? `<div class="app-file-notes">${esc(f.notes)}</div>` : ''}</td>
-          <td class="ellipsis" title="${esc(f.filename)}">${esc(f.filename)}</td>
-          <td style="white-space:nowrap">${fmtSize(f.size)}</td>
-          <td class="dev-time">${fmtTime(f.created_at)}</td>
-          <td>${f.downloads || 0}</td>
-          <td style="white-space:nowrap;text-align:right">
-            <button class="mini-btn" data-act="copy-file" data-url="${esc(appFileUrl(a, f))}">复制直链</button>
-            <a class="small-link" href="${esc(f.download_path)}" target="_blank" rel="noopener">打开</a>
-            <button class="mini-btn danger" data-act="delete-file" data-file="${f.id}">删除</button>
-          </td>
-        </tr>`).join('')
-      : '<tr><td colspan="6" class="empty" style="padding:16px 0">还没有安装包</td></tr>';
-    card.innerHTML = `
-      <div class="app-head">
-        <div>
-          <div class="app-title">${esc(a.name)} <span class="slug">/${esc(a.slug)}</span>${a.latest && a.latest.version ? ` <span class="pill on">v${esc(a.latest.version)}</span>` : ''}</div>
-          ${a.summary ? `<div class="app-summary">${esc(a.summary)}</div>` : ''}
-        </div>
-        <div class="app-ops">
-          <button class="mini-btn" data-act="copy-page" data-url="${esc(pageUrl)}">复制下载页</button>
-          <button class="mini-btn" data-act="copy-dl" data-url="${esc(dlUrl)}" ${dlUrl ? '' : 'disabled'}>复制直链</button>
-          <button class="mini-btn" data-act="edit">编辑信息</button>
-          <button class="mini-btn danger" data-act="delete-app">删除软件</button>
-        </div>
-      </div>
-      ${a.description ? `<div class="app-desc">${esc(appDescExcerpt(a.description))}${a.description.length > 200 ? '…' : ''}</div>` : ''}
-      ${a.homepage ? `<div class="app-meta">官网：<a href="${esc(a.homepage)}" target="_blank" rel="noopener">${esc(a.homepage)}</a></div>` : ''}
-      <div class="app-meta">下载页：<a href="${esc(a.page_path)}" target="_blank" rel="noopener">${esc(pageUrl)}</a></div>
-      <table class="app-files">
-        <thead><tr><th>版本</th><th>文件</th><th>大小</th><th>上传时间</th><th>下载</th><th></th></tr></thead>
-        <tbody>${versionRows}</tbody>
-      </table>
-      <div class="app-edit hidden">
-        <div class="grid">
-          <div><label>软件名称</label><input class="edit-name" type="text" value="${esc(a.name)}" /></div>
-          <div><label>标识 slug</label><input class="edit-slug" type="text" value="${esc(a.slug)}" /></div>
-          <div><label>官网</label><input class="edit-homepage" type="text" value="${esc(a.homepage || '')}" placeholder="https://..." /></div>
-          <div><label>一句话简介</label><input class="edit-summary" type="text" value="${esc(a.summary || '')}" /></div>
-          <div style="grid-column:1/-1"><label>详细介绍（支持 Markdown，图片可用 base64：![说明](data:image/png;base64,...)）</label><textarea class="edit-description" style="min-height:88px">${esc(a.description || '')}</textarea></div>
-        </div>
-        <div class="row" style="margin-top:10px">
-          <button class="primary" data-act="save-edit">保存</button>
-          <button data-act="cancel-edit">取消</button>
-        </div>
-      </div>`;
-    box.append(card);
+    const ver = a.latest && a.latest.version ? 'v' + a.latest.version : a.latest ? '未标版本' : '无安装包';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.appId = String(a.id);
+    btn.className = a.id === selectedAppId ? 'on' : '';
+    btn.innerHTML = `${esc(a.name)}<span class="ver">${esc(ver)}</span>`;
+    btn.title = `${a.name} ${ver}`;
+    tabs.append(btn);
   }
+  const current = apps.find((a) => a.id === selectedAppId) || apps[0];
+  box.append(renderAppCard(current));
 }
+
+$('appTabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-app-id]');
+  if (!btn) return;
+  selectedAppId = Number(btn.dataset.appId);
+  renderApps();
+});
 
 async function loadApps() {
   try {
@@ -943,6 +981,7 @@ async function uploadApp() {
     $('appDescription').value = '';
     $('appNotes').value = '';
     $('appFile').value = '';
+    selectedAppId = r.id;
     await loadApps();
   } catch (e) {
     setMsg('appUploadMsg', e.message, 'bad');
@@ -996,6 +1035,7 @@ $('appList').addEventListener('click', async (e) => {
     if (!confirm(`删除软件「${app.name}」？所有版本的安装包和文件都会一起删掉。`)) return;
     try {
       await api('/admin/apps/' + app.id, { method: 'DELETE' });
+      if (selectedAppId === app.id) selectedAppId = null;
       setMsg('appMsg', '已删除软件', 'good');
       await loadApps();
     } catch (err2) {

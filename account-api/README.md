@@ -78,7 +78,7 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 ```bash
 cd account-api
 ./build-image.sh                 # 用 package.json 里的版本
-./build-image.sh --bump 0.3.4    # 先把版本号改成 0.3.4（package.json / lock / server.js 三处）再构建
+./build-image.sh --bump 0.3.5    # 先把版本号改成 0.3.5（package.json / lock / server.js 三处）再构建
 ./build-image.sh --arch arm64    # 给 ARM NAS 打
 ```
 
@@ -95,9 +95,9 @@ cd account-api
 # --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
 # 老版本 Docker 的 docker load 会认为这是多架构索引而报错
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t account-api:0.3.4 --load .
+  -t account-api:0.3.5 --load .
 
-docker image inspect account-api:0.3.4 --format '{{.Architecture}}'   # 应为 amd64
+docker image inspect account-api:0.3.5 --format '{{.Architecture}}'   # 应为 amd64
 ```
 
 国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -115,12 +115,12 @@ Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来
 
 ```bash
 # Mac 上：先按上面构建，再导出 OCI 包
-docker save account-api:0.3.4 -o /tmp/oci.tar
+docker save account-api:0.3.5 -o /tmp/oci.tar
 
 # 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
 docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
   --override-arch amd64 --override-os linux \
-  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.4
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.5
 ```
 
 NAS 上：
@@ -136,7 +136,7 @@ docker load -i account-api-amd64.tar.gz
 
 ## NAS 部署
 
-镜像导入后 tag 就是 `account-api:0.3.4`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
+镜像导入后 tag 就是 `account-api:0.3.5`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
 
 ```bash
 cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET
