@@ -577,8 +577,20 @@ enum AV1 {
                 if sx == 1, sy == 1 { csp = r.bits(2) }
             }
             guard !r.overrun else { return nil }
-            var out = Data([0x81, UInt8(profile << 5 | level),
-                            UInt8(tier << 7 | high << 6 | twelve << 5 | mono << 4 | sx << 3 | sy << 2 | csp), 0])
+            // 拆成逐位 OR：一条表达式里塞多个移位和 | 会让 Swift 类型检查器超时（Xcode 16 会报 unable to type-check）
+            let byte1 = UInt8((profile << 5) | level)
+            var byte2 = UInt8(tier << 7)
+            byte2 |= UInt8(high << 6)
+            byte2 |= UInt8(twelve << 5)
+            byte2 |= UInt8(mono << 4)
+            byte2 |= UInt8(sx << 3)
+            byte2 |= UInt8(sy << 2)
+            byte2 |= UInt8(csp)
+            var out = Data(capacity: 4 + obu.count)
+            out.append(0x81)
+            out.append(byte1)
+            out.append(byte2)
+            out.append(0)
             out.append(obu)
             return out
         }

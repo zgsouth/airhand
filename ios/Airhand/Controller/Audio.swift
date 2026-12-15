@@ -94,7 +94,13 @@ final class AudioIO {
             return
         }
         if mic {
-            try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
+            // allowBluetoothHFP 是 iOS 26 SDK 给 allowBluetooth 的新名字；旧版 Xcode（Swift < 6.2）的 SDK 里还没有它
+            #if compiler(>=6.2)
+            let opts: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
+            #else
+            let opts: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP]
+            #endif
+            try s.setCategory(.playAndRecord, mode: .voiceChat, options: opts)
         } else {
             try s.setCategory(.playback, mode: .default, options: [])
         }
