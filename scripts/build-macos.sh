@@ -526,12 +526,16 @@ fi
 
 # ---------- 收尾 ----------
 step "完成"
+VER="$(node -e "console.log(require('./client/src-tauri/tauri.conf.json').version)")"
 say "版本：$VER（$(git rev-parse --short HEAD)）"
 TAG="$(git describe --tags --exact-match 2>/dev/null || true)"
 if [ -n "$TAG" ] && [ "v$VER" != "$TAG" ]; then
   warn "当前提交的 tag 是 $TAG，但 tauri.conf.json 里版本是 $VER —— 发版前确认一下"
 fi
-say "装到本机试：open \"$APP\""
+abs_path() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$ROOT" "$1" ;; esac; }
+say "打包路径（不自动安装）："
+say "  app：$(abs_path "$APP")"
+if [ -n "$DMG" ]; then say "  dmg：$(abs_path "$DMG")"; fi
 if [ -z "$SIGN_LINE" ]; then
   say "临时签名：每次重编后要去 系统设置 → 隐私与安全性 → 屏幕录制 / 辅助功能 / 输入监控 重新授权"
 else
