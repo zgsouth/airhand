@@ -161,7 +161,31 @@ account-api ── releases 表（platform / channel / version / build / sha256 
 macOS 可以直接用构建脚本发布：`./scripts/build-macos.sh` 打完 dmg 后会调用
 `POST /release/publish/macos` 上传并立即发布（版本号取 `tauri.conf.json`；同一版本重传会覆盖旧包）。
 这个接口不需要登录，但服务端只接受来自 `192.168.*` 局域网地址的请求（其它来源返回 403）。
-不想自动传就加 `--no-upload`；更新说明用 `AIRHAND_RELEASE_NOTES`，通道用 `AIRHAND_RELEASE_CHANNEL`。
+
+自动发布需要配置的东西：
+
+1. **account-api 要升级到 0.3.2 或更新的镜像**（旧镜像没有 `POST /release/publish/macos` 这个接口）；
+2. **Mac 和 NAS 在同一个 `192.168.*` 局域网里**，并且直接访问 account-api 端口（不要经过反向代理，
+   否则服务端看到的是代理地址而不是你的 Mac，会返回 403）；
+3. **仓库根目录的 `.build-env` 里配好账号服务地址**（发布和客户端预填登录地址共用这一项）：
+
+   ```bash
+   AIRHAND_SERVER=192.168.110.176:4433
+   AIRHAND_SERVER_FP=<64 位证书指纹>
+   AIRHAND_ACCOUNT_API=http://192.168.110.176:8080
+   # 以下可选
+   AIRHAND_RELEASE_CHANNEL=stable   # stable（默认）/ beta
+   AIRHAND_RELEASE_NOTES=修复了...  # 更新说明
+   AIRHAND_RELEASE_MANDATORY=0      # 1 = 强制更新
+   ```
+
+4. **发新版本前先把版本号改大**（`client/src-tauri/tauri.conf.json`、`client/package.json`、
+   `client/src-tauri/Cargo.toml`、根 `Cargo.toml` 保持同一版本，例如 `0.4.7`）。客户端只会把
+   build 号更大的包当成更新；同版本重传只是替换安装包文件，已经装着该版本的客户端不会收到提示。
+
+配置好后直接 `./scripts/build-macos.sh` 即可；日志里出现
+`已发布 macOS <版本> 并设为可更新` 就表示上传成功，同时会打印下载地址。不想自动传就加 `--no-upload`。
+没设 `AIRHAND_ACCOUNT_API` 时会跳过上传并给出提示（构建本身照常完成）。
 
 ### 更新策略（后台配，客户端照着执行）
 

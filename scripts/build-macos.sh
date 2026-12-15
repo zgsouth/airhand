@@ -30,6 +30,10 @@
 #   AIRHAND_ACCOUNT_API=http://192.168.110.176:8080
 #   AIRHAND_CERT_PASSWORD=证书密码
 #   AIRHAND_SIGN_IDENTITY=Airhand Dev
+#   # 自动发布（可选；AIRHAND_ACCOUNT_API 不设就跳过上传）：
+#   AIRHAND_RELEASE_CHANNEL=stable
+#   AIRHAND_RELEASE_NOTES=修复了...
+#   AIRHAND_RELEASE_MANDATORY=0
 #
 # 签名证书：把导出的 .p12 放进 signing/（已被 .gitignore 忽略）。脚本第一次会导入登录钥匙串
 # 并设为信任，之后自动复用。证书有效期要长（自签名默认只有 365 天，创建时设成 3650 天）。
