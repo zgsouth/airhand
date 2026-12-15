@@ -3,7 +3,7 @@
 # 用法：和本文件放在同一个目录下执行
 #   docker compose -f docker-compose.yaml up -d
 # 需要两个镜像（本仓库自己构建，不是 ghcr 上的上游镜像）：
-#   docker build -f server/Dockerfile -t airhand-server:0.4.5 .
+#   docker build -f server/Dockerfile -t airhand-server:0.4.6 .
 #   docker build -t account-api:0.3.1 ./account-api
 #
 # 目录结构（都在本文件旁边）：
@@ -16,7 +16,7 @@
 services:
   # ===== 中转服务器：QUIC，只走 UDP 4433 =====
   airhand:
-    image: airhand-server:0.4.5
+    image: airhand-server:0.4.6
     container_name: airhand-server
     restart: unless-stopped
     ports:

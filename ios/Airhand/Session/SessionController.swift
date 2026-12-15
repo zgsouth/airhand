@@ -187,6 +187,9 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
     private var mouseButtonDown: String?
     private var orientationPortrait: Bool?
     private var manualOrientation = false
+    private var requestedLandscape: Bool?
+    private var requestedVirtualSize: ExtensionResolution?
+    private var followingVirtual = false
     private var shownFrames = false
     /// 这台设备接着的手柄：对方能接时插到对方电脑上（见 Gamepads.swift）
     private var gamepads: Gamepads!
@@ -377,6 +380,7 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
         session.decoder.setLayer(video.displayLayer)
         becomeFirstResponder()
         onScreen = true
+        followDisplayOrientation()
         gamepadsChanged()
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "AirhandNoTips") { app.settings.tipsShown = true }
@@ -486,6 +490,7 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        followDisplayOrientation()
         let b = view.bounds
         overlayHost.view.frame = b
         game.frame = availableRect()
@@ -553,8 +558,54 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
 
     // ───────────────────────────── 方向、模式 ─────────────────────────────
 
-    /// 手机上跟着对方的画面横 / 竖（菜单里可以转）
+    /// 只按实际屏幕方向切换，不跟随分屏窗口的宽高或对方上一帧视频。
+    private func followDisplayOrientation() {
+        if onScreen, session.phase == .live, let display = session.virtualDisplay, display.size.follow,
+           display.editable, let screen = view.window?.screen {
+            var local = ExtensionResolution.localScreen(screen)
+            local.follow = true
+            if display.size == local { requestedVirtualSize = nil }
+            else if local.valid && requestedVirtualSize != local {
+                requestedVirtualSize = local
+                session.configureVirtualDisplay(local, scale: display.scale)
+            }
+        } else {
+            requestedVirtualSize = nil
+        }
+        guard onScreen, session.phase == .live, session.extensionRotatable, session.extensionState == .on,
+              let size = session.extensionSize, size.follow, let bounds = view.window?.screen.bounds else {
+            requestedLandscape = nil
+            return
+        }
+        let wide = bounds.width > bounds.height
+        if wide == size.landscape { requestedLandscape = nil; return }
+        guard requestedLandscape != wide else { return }
+        requestedLandscape = wide
+        session.orientExtension(wide)
+    }
+
+    /// 普通会话跟着对方画面走。扩展屏反过来，由本机决定方向。
     private func updateOrientation() {
+        let follow = session.virtualDisplay.flatMap { $0.size.follow && $0.state != "shared" ? $0.size : nil }
+        if followingVirtual != (follow != nil) {
+            followingVirtual = follow != nil
+            manualOrientation = false
+        }
+        if let size = session.extensionSize ?? follow {
+            if session.extensionRotatable { manualOrientation = false }
+            guard UIDevice.current.userInterfaceIdiom == .phone, !manualOrientation else { return }
+            if size.follow || size.width == size.height {
+                if orientationPortrait != nil {
+                    orientationPortrait = nil
+                    AppDelegate.orientationLock = .all
+                    setNeedsUpdateOfSupportedInterfaceOrientations()
+                    view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .all)) { _ in }
+                }
+            } else {
+                apply(!size.landscape)
+            }
+            return
+        }
         guard UIDevice.current.userInterfaceIdiom == .phone, !manualOrientation else { return }
         if let vs = session.videoSize, vs.width > 0, vs.height > 0 {
             // 对方转了屏（手机），这边也跟着转
@@ -574,6 +625,10 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
 
     /// 菜单里的“旋转画面”：之后不再跟着对方的画面自动转
     func rotate() {
+        if let size = session.extensionSize, session.extensionRotatable {
+            session.setExtensionOrientation(size.landscape ? .portrait : .landscape)
+            return
+        }
         manualOrientation = true
         apply(!(orientationPortrait ?? (view.bounds.height > view.bounds.width)))
     }

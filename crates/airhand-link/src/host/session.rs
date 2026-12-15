@@ -166,6 +166,9 @@ pub enum Request {
     Privacy(bool),
     /// 打开 / 关闭本会话的无线扩展屏
     Extend(bool),
+    /// 切换独立扩展屏方向（true 横屏，false 竖屏）
+    OrientExtension(bool),
+    VirtualDisplay(airhand_proto::session::VirtualDisplaySettings),
     /// 远程终端的请求：会话自己处理（[`super::terminal`]），不会到平台
     Terminal(TermRequest),
 }
@@ -441,17 +444,10 @@ where
     )
     .await;
     // 先停掉还拿着发送端的东西，写任务才能把排着的（例如 Bye）发完
-    if let Some(t) = &mut terms {
-        t.suspend();
-    }
+    drop(terms);
     platform.stop().await;
     drop(out);
-    let result = io.close(session_id, result).await;
-    // 正常结束（控制端断开、本机用户断开了它）的终端马上结束，断掉的留着
-    if let Some(t) = terms {
-        t.end(result.is_ok());
-    }
-    result
+    io.close(session_id, result).await
 }
 
 /// 会话的主循环（见模块说明）。正常结束（控制端断开、发了 Bye）时为 `Ok`。
@@ -511,11 +507,14 @@ async fn drive<P: Platform>(
                 confirmed = true;
                 info!(session_id, "the controller confirmed the handshake");
                 platform.confirmed();
+                if let Some(t) = terms {
+                    t.confirmed(&admitted.name);
+                }
             }
             () = tokio::time::sleep_until(confirm_by), if !confirmed => {
                 bail!("the controller didn't confirm the handshake");
             }
-            req = incoming.recv() => {
+            req = incoming.recv(), if confirmed || terms.is_none() => {
                 match req {
                     None => return Ok(()),
                     Some(req) if view_only && !req.allowed_for_viewer() => {}
@@ -894,6 +893,8 @@ mod tests {
             ControllerMsg::Privacy { on: true },
             ControllerMsg::HostMute { on: true },
             ControllerMsg::Extend { on: true },
+            ControllerMsg::OrientExtension { landscape: false },
+            ControllerMsg::VirtualDisplay(Default::default()),
             ControllerMsg::Mic { enabled: true },
             ControllerMsg::Application { id: Some(7) },
             ControllerMsg::SelectDisplay { index: 1 },

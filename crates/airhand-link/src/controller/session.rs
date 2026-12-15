@@ -20,7 +20,7 @@ use airhand_proto::media::{self, VideoHeader};
 use airhand_proto::session::{
     AppWindow, ApplicationState, ByeReason, Codec, ControllerDatagram, ControllerMsg, DirectOffer,
     DisplayInfo, ExtensionState, GamepadSupport, HostMsg, MAX_GAMEPADS, MicState, Notice, Platform,
-    PrivacyState, REPORT_EVERY, SystemAction, VideoReport,
+    PrivacyState, REPORT_EVERY, SystemAction, VideoReport, VirtualDisplayStatus,
 };
 use airhand_proto::terminal::{TermError, TermEvent};
 use airhand_proto::{MAX_STREAMS, datagram};
@@ -230,6 +230,12 @@ pub trait SessionUi: Send + Sync + 'static {
 #[derive(Debug, Clone, Copy)]
 pub struct UiClosed;
 
+#[derive(Debug, Clone, Serialize)]
+pub struct AvailableTerminal {
+    pub number: u32,
+    pub token: String,
+}
+
 /// 发往控制台的会话事件（JSON，camelCase，以 `type` 区分）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(
@@ -309,8 +315,16 @@ pub enum SessionEvent {
     },
     /// 本会话请求静音被控端的状态；不支持时不发
     HostMute { on: bool, failed: bool },
+    VirtualDisplay {
+        status: Option<VirtualDisplayStatus>,
+    },
     /// 被控端是否支持无线扩展屏、本会话是否正在使用它
-    Extension { state: ExtensionState },
+    Extension {
+        state: ExtensionState,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        landscape: Option<bool>,
+        shared: bool,
+    },
     Applications {
         state: ApplicationState,
         windows: Vec<AppWindow>,
@@ -324,6 +338,8 @@ pub enum SessionEvent {
     },
     /// 第 `pad` 个手柄该怎么震（大马达、小马达，0-255），直到下一次；都是 0 是停下
     Rumble { pad: u8, large: u8, small: u8 },
+    /// 终端会话握手确认后，可接回的终端（没有时也会收到空列表）
+    TerminalAvailable { terminals: Vec<AvailableTerminal> },
     /// 终端开好了 / 接回来了（`resumed`，见 `airhand_proto::terminal`）。`token`：断线重连之后接回它用的
     /// （32 位十六进制）；`offset`：接下来的输出从第几个字节开始（接回来的比要的晚：中间丢了一段）
     TerminalOpened {
@@ -331,6 +347,8 @@ pub enum SessionEvent {
         token: String,
         offset: u64,
         resumed: bool,
+        number: Option<u32>,
+        replay: u64,
     },
     /// 终端的输出：解好的文字（一个字符被拆在两条里时，前半截留到下一条）。`bytes`：这些文字是几个字节，
     /// 界面显示了就加到收到的位置上，用来确认（[`super::Command::TerminalAck`]）、接回终端
@@ -899,6 +917,10 @@ pub(super) async fn run(
                 HostMsg::HostMute { on, failed } => {
                     let _ = out.event(SessionEvent::HostMute { on, failed });
                 }
+                HostMsg::VirtualDisplay(status) => {
+                    let status = status.filter(|s| s.state.is_known() && s.settings.valid());
+                    let _ = out.event(SessionEvent::VirtualDisplay { status });
+                }
                 HostMsg::Privacy { state, detail } => {
                     // 对方版本新增的状态：不知道是什么意思，当作开不了（界面显示开关，但不能打开）
                     let state = if state.is_known() {
@@ -908,13 +930,21 @@ pub(super) async fn run(
                     };
                     let _ = out.event(SessionEvent::Privacy { state, detail });
                 }
-                HostMsg::Extension { state } => {
+                HostMsg::Extension {
+                    state,
+                    landscape,
+                    shared,
+                } => {
                     let state = if state.is_known() {
                         state
                     } else {
                         ExtensionState::Unavailable
                     };
-                    let _ = out.event(SessionEvent::Extension { state });
+                    let _ = out.event(SessionEvent::Extension {
+                        state,
+                        landscape,
+                        shared,
+                    });
                 }
                 HostMsg::Gamepad { state, detail } => {
                     // 对方版本新增的状态：不知道能不能接，当作不支持（界面不发手柄的输入）
@@ -933,11 +963,22 @@ pub(super) async fn run(
                 }
                 HostMsg::Terminal(Some(e)) => {
                     let event = match e {
+                        TermEvent::Available { terminals } => SessionEvent::TerminalAvailable {
+                            terminals: terminals
+                                .into_iter()
+                                .map(|t| AvailableTerminal {
+                                    number: t.number,
+                                    token: crate::secure::hex(&t.token),
+                                })
+                                .collect(),
+                        },
                         TermEvent::Opened {
                             id,
                             token,
                             offset,
                             resumed,
+                            number,
+                            replay,
                         } => {
                             partial.remove(&id);
                             SessionEvent::TerminalOpened {
@@ -945,6 +986,8 @@ pub(super) async fn run(
                                 token: crate::secure::hex(&token),
                                 offset,
                                 resumed,
+                                number,
+                                replay: replay.unwrap_or(0),
                             }
                         }
                         TermEvent::Output { id, data } => {
@@ -1418,10 +1461,12 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_value(SessionEvent::Extension {
-                state: ExtensionState::Starting
+                state: ExtensionState::Starting,
+                landscape: Some(false),
+                shared: false,
             })
             .unwrap(),
-            json!({"type": "extension", "state": "starting"})
+            json!({"type": "extension", "state": "starting", "landscape": false, "shared": false})
         );
         assert_eq!(
             serde_json::to_value(SessionEvent::HostMute {

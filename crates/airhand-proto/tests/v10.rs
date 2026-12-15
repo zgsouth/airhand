@@ -166,6 +166,56 @@ fn signal_and_handshake_layout() {
 }
 
 #[test]
+fn virtual_display_is_independent_of_stream_settings() {
+    let settings = VirtualDisplaySettings {
+        width: 1600,
+        height: 2560,
+        scale: 150,
+        follow: true,
+    };
+    golden(
+        ControllerMsg::VirtualDisplay(settings),
+        "82138184190640190a001896f5",
+    );
+    golden(
+        HostMsg::VirtualDisplay(Some(VirtualDisplayStatus {
+            settings,
+            state: VirtualDisplayState::Ready,
+            width: 1600,
+            height: 2560,
+            scale: 150,
+        })),
+        "8217818584190640190a001896f502190640190a001896",
+    );
+    golden(HostMsg::VirtualDisplay(None), "821780");
+    assert!(settings.valid());
+    assert!(VirtualDisplaySettings::default().valid());
+    assert!(
+        !VirtualDisplaySettings {
+            follow: true,
+            ..Default::default()
+        }
+        .valid()
+    );
+    for (width, height, scale) in [
+        (0, 400, 150),
+        (8192, 4321, 150),
+        (800, 400, 110),
+        (u32::MAX, 640, 1),
+    ] {
+        assert!(
+            !VirtualDisplaySettings {
+                width,
+                height,
+                scale,
+                ..settings
+            }
+            .valid()
+        );
+    }
+}
+
+#[test]
 fn session_messages_layout() {
     golden(HostDatagram::Pong { t: 99 }, "8200811863");
     golden(HostDatagram::Probe { t: 7 }, "82018107");
@@ -311,10 +361,24 @@ fn session_messages_layout() {
     golden(ControllerMsg::Extend { on: true }, "820f81f5");
     golden(ControllerMsg::Extend { on: false }, "820f81f4");
     golden(
+        ControllerMsg::OrientExtension { landscape: true },
+        "821281f5",
+    );
+    golden(
         HostMsg::Extension {
             state: ExtensionState::On,
+            landscape: None,
+            shared: false,
         },
         "82128103",
+    );
+    golden(
+        HostMsg::Extension {
+            state: ExtensionState::On,
+            landscape: Some(false),
+            shared: true,
+        },
+        "82128303f4f5",
     );
     golden(
         HostMsg::Gamepad {
@@ -556,4 +620,35 @@ fn stream_reports_and_quality_keep_their_wire_encoding() {
         hex(&framing::to_vec(&ControllerMsg::Settings(cursor))),
         "82038186181e190fa0190438f500f5"
     );
+}
+
+#[test]
+fn paused_video_is_a_trailing_extension_of_the_old_quality_settings() {
+    // 与旧被控端一样只解前六项，不能把暂停误读成画光标，也不能影响握手里的下一项。
+    #[derive(Decode)]
+    struct Legacy {
+        #[n(0)]
+        fps: u8,
+        #[n(1)]
+        bitrate: u32,
+        #[n(5)]
+        draw_cursor: bool,
+    }
+    for draw_cursor in [false, true] {
+        let paused = QualitySettings {
+            fps: 5,
+            bitrate_kbps: 417,
+            draw_cursor,
+            video_paused: true,
+            ..Default::default()
+        };
+        let wire = framing::to_vec(&(paused, true));
+        let (old, audio): (Legacy, bool) = framing::decode_known(&wire).unwrap();
+        assert_eq!(
+            (old.fps, old.bitrate, old.draw_cursor, audio),
+            (5, 417, draw_cursor, true)
+        );
+        let (new, _): (QualitySettings, bool) = framing::decode_known(&wire).unwrap();
+        assert_eq!(new.sanitized(), paused);
+    }
 }

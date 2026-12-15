@@ -1270,6 +1270,33 @@ kbd {
   margin: 4px 6px;
   background: var(--border);
 }
+.virtual-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: min(310px, calc(100vw - 32px));
+  padding: 10px;
+  font-size: 13px;
+  white-space: normal;
+}
+.virtual-size {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.virtual-panel .text-input {
+  width: 100%;
+  min-width: 0;
+}
+.virtual-panel input:user-invalid {
+  border-color: var(--bad);
+}
+@media (pointer: coarse) {
+  .virtual-panel :is(input, select, button) {
+    min-height: 48px;
+    font-size: 1rem;
+  }
+}
 .display-menu {
   width: 340px;
 }
@@ -1310,9 +1337,13 @@ kbd {
   width: 360px;
 }
 .scale-menu {
-  width: 240px;
+  width: 272px;
   max-height: var(--pop-max-h, calc(100vh - 120px));
   overflow-y: auto;
+}
+.scale-levels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .scale-menu .dd-item:disabled {
   opacity: 0.45;
@@ -2891,6 +2922,48 @@ label.row-title {
 }
 .term-host .xterm {
   height: 100%;
+}
+.term-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-height: 42vh;
+  overflow-y: auto;
+}
+.dialog.local-terminals[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: calc(100% - 40px);
+  height: calc(100% - 40px);
+  padding: 14px;
+}
+.local-terminals header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.local-terminals select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 6px;
+}
+.local-term-output {
+  flex: 1;
+  overflow: auto;
+  background: #0b0d14;
+  padding: 8px;
+  border-radius: var(--r-md);
+}
+.local-term-output .xterm {
+  width: max-content;
+  min-width: 100%;
 }
 /* 正在打开 / 接回终端：不挡住终端里已有的内容 */
 .term-banner {

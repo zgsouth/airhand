@@ -994,6 +994,7 @@ mod tests {
                 adaptive: true,
                 codec: Codec::AV1,
                 draw_cursor: false,
+                video_paused: false,
             }
         );
         assert!(opts.audio);

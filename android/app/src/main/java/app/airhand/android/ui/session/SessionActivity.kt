@@ -85,6 +85,7 @@ class SessionActivity : AirhandActivity(), RemoteView.Host {
     private lateinit var view: RemoteView
     private val keyboardOpen = mutableStateOf(false)
     private val orientation = ScreenOrientation()
+    private var followVirtual = false
     private val landscape = mutableStateOf(true)
     private var autoRotate = true
     private var manualLandscape: Boolean? = null
@@ -135,6 +136,14 @@ class SessionActivity : AirhandActivity(), RemoteView.Host {
         // 横竖屏：默认跟随手机重力感应自动旋转，也可在设置里关闭改为跟随对方画面方向，或菜单里手动切换；电视保持横屏
         if (AirhandApp.isTv(this)) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else if (s.extension != null) {
+            // 扩展屏由本机决定方向，不能再让上一帧视频或对方主屏把手机转回去。
+            lifecycleScope.launch {
+                s.extensionDisplay.filterNotNull().collect { display ->
+                    if (display.canRotate) manualLandscape = null
+                    applyOrientation()
+                }
+            }
         } else {
             autoRotate = app.settings.value.autoRotate
             landscape.value = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -144,6 +153,17 @@ class SessionActivity : AirhandActivity(), RemoteView.Host {
                 app.settings.flow.collect { st ->
                     if (autoRotate != st.autoRotate) {
                         autoRotate = st.autoRotate
+                        manualLandscape = null
+                        applyOrientation()
+                    }
+                }
+            }
+            lifecycleScope.launch {
+                s.virtualDisplay.collect { display ->
+                    // 跟随本机时，不能再按对方上一帧的方向把手机转回去。
+                    val follow = display != null && display.size.follow && display.state != "shared"
+                    if (followVirtual != follow) {
+                        followVirtual = follow
                         manualLandscape = null
                         applyOrientation()
                     }
@@ -224,8 +244,9 @@ class SessionActivity : AirhandActivity(), RemoteView.Host {
         video ?: displays.firstOrNull { it.index == current }?.let { it.width to it.height }
 
     private fun applyOrientation() {
-        val manual = manualLandscape
-        if (autoRotate && manual == null) {
+        val size = session?.extension
+        val manual = manualLandscape ?: size?.takeUnless { it.follow || it.width == it.height }?.landscape
+        if ((autoRotate || followVirtual) && manual == null) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
             landscape.value = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             return
@@ -248,7 +269,14 @@ class SessionActivity : AirhandActivity(), RemoteView.Host {
 
     /** 菜单里的“切到竖屏 / 切到横屏”：手动切到另一个方向 */
     private fun rotate() {
-        if (autoRotate) {
+        val s = session
+        val display = s?.extensionDisplay?.value
+        if (s != null && display?.canRotate == true) {
+            s.followExtension(false)
+            s.orientExtension(!display.size.landscape)
+            return
+        }
+        if (autoRotate || followVirtual) {
             manualLandscape = !landscape.value
         } else {
             orientation.toggle()
@@ -351,7 +379,7 @@ fun SessionStatus(session: RemoteSession, big: Boolean, onExit: () -> Unit): Boo
     val phase by session.phase.collectAsState()
     val video by session.videoSize.collectAsState()
     val name by session.hostName.collectAsState()
-    val extension by session.extensionState.collectAsState()
+    val extension = session.extensionDisplay.collectAsState().value?.state
     val who = name.ifBlank { Code.format(session.code) }
     LaunchedEffect(phase) { if (phase is RemoteSession.Phase.Closed) onExit() }
 

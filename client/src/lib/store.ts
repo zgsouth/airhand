@@ -2,8 +2,8 @@
 // "我的设备"保存在 config.toml 里（见 actions.ts 的 saveDevices）；画面增强、本地光标、滚屏方式、悬浮条位置是这台电脑自己显示的偏好，
 // 和对方无关，存在 WebView / 浏览器的 localStorage 里；其余只在控制台打开期间有效。
 import { useCallback, useSyncExternalStore } from "react";
-import type { AppInfo, Codec, ExtensionResolution, HostState, Problem, QualitySettings, SavedDevice, ServerState } from "./api";
-import type { ResolutionDraft } from "./connection-form";
+import type { AppInfo, Codec, HostState, Problem, QualitySettings, SavedDevice, ServerState } from "./api";
+import type { ExtensionChoice, ResolutionDraft } from "./connection-form";
 import { fmtCode } from "./devices";
 import { ENHANCE_LEVELS, type EnhanceLevel } from "./enhance";
 import { SCROLL_STYLES, type ScrollStyle } from "./scroll-style";
@@ -80,7 +80,7 @@ export interface Recent {
   name: string;
   settings: QualitySettings | null;
   mode: Draft["mode"];
-  extension?: ExtensionResolution;
+  extension?: ExtensionChoice;
 }
 
 const sessionMode = (s: Session): Draft["mode"] =>
@@ -94,12 +94,15 @@ export type Confirm =
   | { kind: "close"; sessions: number }
   | { kind: "newCode" }
   | { kind: "forgetPaired"; n: number }
+  | { kind: "endTerminal"; n: number; session?: TerminalSession }
   | { kind: "quit" };
 
 interface State {
   /** 顺序就是标签的顺序（桌面和终端都在里面） */
   sessions: Session[];
   view: View;
+  /** 控制台最小化或网页隐藏，只影响视频，不改变选中的标签。 */
+  consoleHidden: boolean;
   /** 从哪里打开的设置（关掉设置时回去） */
   settingsFrom: View;
   settingsSection: SettingsSection;
@@ -202,7 +205,7 @@ export const emptyDraft = (): Draft => ({
   preset: DEFAULT_PRESET,
   pairing: "",
   mode: "desktop",
-  resolution: { local: true, width: "1920", height: "1080" },
+  resolution: { local: true, width: "", height: "" },
   resolutionError: false,
   busy: false,
   error: null,
@@ -211,6 +214,7 @@ export const emptyDraft = (): Draft => ({
 let state: State = {
   sessions: [],
   view: "home",
+  consoleHidden: false,
   settingsFrom: "home",
   settingsSection: "general",
   draft: emptyDraft(),
@@ -245,10 +249,10 @@ function set(patch: Partial<State>) {
   for (const l of listeners) l();
 }
 
-/** 只有正在显示的会话保持全帧率；只有当前查看的会话（不含多屏总览）播放声音 */
+/** 视频还要看窗口是否隐藏；声音、麦克风和手柄归属只跟随标签。 */
 function syncVisibility() {
   for (const s of state.sessions) {
-    s.setVisible(state.view === "grid" || state.view === s.id);
+    if (isDesktop(s)) s.setVisible(state.view === "grid" || state.view === s.id, state.consoleHidden);
     s.setForeground(state.view === s.id);
   }
 }
@@ -313,6 +317,9 @@ export const store = {
   setApp: (app: AppInfo) => set({ app }),
   setHost: (host: HostState) => set({ host }),
   setDecoders: (decoders: Codec[]) => set({ decoders }),
+  setConsoleHidden: (consoleHidden: boolean) => {
+    if (consoleHidden !== state.consoleHidden) set({ consoleHidden });
+  },
   setView: (view: View) => {
     if (view === "settings") return store.openSettings();
     const isSession = state.sessions.some((s) => s.id === view);
@@ -438,7 +445,8 @@ export function useStore<T>(select: (s: State) => T): T {
 /** 会话显示的名字：在我的设备里起过名字就用它，否则用对方的设备名，都没有就是控制码 */
 export function useSessionTitle(s: Session): string {
   const alias = useStore((st) => st.devices.find((d) => d.code === s.code)?.alias ?? null);
-  return alias || s.hostName || fmtCode(s.code);
+  const name = alias || s.hostName || fmtCode(s.code);
+  return s.kind === "terminal" && s.number !== null ? `#${s.number} · ${name}` : name;
 }
 
 /** 订阅单个会话的变化 */

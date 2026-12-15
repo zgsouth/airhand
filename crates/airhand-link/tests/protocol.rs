@@ -81,6 +81,7 @@ fn settings() -> QualitySettings {
         codec: Codec::H265,
         // 不带时不把光标画进画面（Android 不带）
         draw_cursor: false,
+        video_paused: false,
     }
 }
 
@@ -156,6 +157,25 @@ fn commands() -> Vec<(Value, Command)> {
         (
             json!({ "cmd": "extend", "sid": 3, "on": true }),
             Command::Extend { sid: 3, on: true },
+        ),
+        (
+            json!({ "cmd": "orientExtension", "sid": 3, "landscape": false }),
+            Command::OrientExtension {
+                sid: 3,
+                landscape: false,
+            },
+        ),
+        (
+            json!({ "cmd": "virtualDisplay", "sid": 3, "settings": { "width": 1600, "height": 2560, "scale": 150, "follow": true } }),
+            Command::VirtualDisplay {
+                sid: 3,
+                settings: airhand_proto::session::VirtualDisplaySettings {
+                    width: 1600,
+                    height: 2560,
+                    scale: 150,
+                    follow: true,
+                },
+            },
         ),
         (
             json!({ "cmd": "clipboard", "sid": 3, "text": "hi" }),
@@ -461,6 +481,18 @@ fn json_shapes_roundtrip() {
         assert_eq!(parsed, cmd);
         assert_eq!(parsed.sid(), 3);
     }
+    // 同一个临时开关可经初始握手或实时画质命令传递，不要求客户端额外提供 drawCursor。
+    let paused = json!({"fps":5, "bitrateKbps":417, "maxShort":0, "adaptive":true, "codec":"h265", "videoPaused":true});
+    let opts: ConnectOptions = serde_json::from_value(json!({"settings":paused})).unwrap();
+    assert!(opts.settings.video_paused);
+    assert_eq!(
+        serde_json::from_value::<Command>(json!({"cmd":"settings", "sid":3, "settings":paused}))
+            .unwrap(),
+        Command::Settings {
+            sid: 3,
+            settings: opts.settings
+        }
+    );
     // 认不出的命令是错误（界面会收到 failed）
     assert!(serde_json::from_value::<Command>(json!({ "cmd": "nope", "sid": 1 })).is_err());
     let (json, opts) = connect_options();

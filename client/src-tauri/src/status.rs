@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use airhand_link::ServerState;
+use airhand_link::host::terminal::LocalTerm;
 use airhand_proto::signal::Peer;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -56,6 +57,9 @@ pub struct HostStatus {
     /// 被控端、服务里的被控端是旧版本），托盘里不显示这一项
     #[serde(default)]
     pub remote_terminal: Option<bool>,
+    /// 本机仍在运行的终端（包含没有控制端连着的）。不包含输出和接回凭证。
+    #[serde(default)]
+    pub terminals: Vec<LocalTerm>,
     /// Windows 虚拟显示器选卡。None：不可用或旧版被控端；空字符串：自动选择。
     #[serde(default)]
     pub virtual_display_gpu: Option<String>,
@@ -92,6 +96,7 @@ impl Default for HostStatus {
             lock_on_end: None,
             prevent_sleep: None,
             remote_terminal: None,
+            terminals: Vec::new(),
             virtual_display_gpu: None,
             privacy_settings: None,
         }
@@ -159,6 +164,9 @@ pub struct HostView {
     pub autostart: Option<AutostartView>,
     pub lock_on_end: Option<bool>,
     pub remote_terminal: Option<bool>,
+    #[cfg(target_os = "linux")]
+    pub wayland_mode: Option<crate::config::wayland::Mode>,
+    pub terminals: Vec<LocalTerm>,
     pub virtual_display_gpu: Option<String>,
     pub privacy_settings: Option<PrivacySettings>,
     pub prevent_sleep: Option<bool>,
@@ -258,6 +266,10 @@ impl HostView {
             autostart: autostart(st),
             lock_on_end: h.lock_on_end,
             remote_terminal: h.remote_terminal,
+            #[cfg(target_os = "linux")]
+            wayland_mode: (hosting && crate::host::wayland::active())
+                .then(crate::config::wayland::current),
+            terminals: h.terminals.clone(),
             virtual_display_gpu: h.virtual_display_gpu.clone(),
             privacy_settings: h.privacy_settings,
             prevent_sleep: h.prevent_sleep,

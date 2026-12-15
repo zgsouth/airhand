@@ -216,8 +216,7 @@ impl Platform for Phone {
                 })))?;
             }
         }
-        sh.video
-            .subscribe(self.id, self.video.clone(), start.settings);
+        sh.video.set_settings(self.id, &self.video, start.settings);
         if start.audio {
             sh.audio
                 .subscribe(self.id, self.audio.clone(), self.out.clone());
@@ -230,7 +229,7 @@ impl Platform for Phone {
         match req {
             // 晚到太久的输入已经换成了"释放所有按键"
             Request::Input(events) => sh.event(json!({ "type": "input", "events": events })),
-            Request::Settings(s) => sh.video.set_settings(self.id, s),
+            Request::Settings(s) => sh.video.set_settings(self.id, &self.video, s),
             Request::Keyframe(Some((0, after))) => sh.video.request_keyframe(self.id, Some(after)),
             Request::Keyframe(None) => sh.video.request_keyframe(self.id, None),
             // 手机只有一块屏幕、一路画面
@@ -249,7 +248,11 @@ impl Platform for Phone {
             // 手机不接控制端的麦克风：没有 Platform::mic，也不发 HostMsg::Mic，控制端不会显示麦克风
             Request::Mic(_) => {}
             // 手机被控端没有防窥模式和扩展屏：不发状态，控制端不会显示开关
-            Request::Privacy(_) | Request::Extend(_) | Request::HostMute(_) => {}
+            Request::Privacy(_)
+            | Request::Extend(_)
+            | Request::OrientExtension(_)
+            | Request::VirtualDisplay(_)
+            | Request::HostMute(_) => {}
             // 手机开不了终端（Gate::terminal 默认不提供，终端会话进不来；终端的请求也不会到平台）
             Request::Terminal(_) => {}
         }

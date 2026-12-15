@@ -106,7 +106,13 @@ cargo run --release --example encode_bench
 # macOS：远程控制时暂停隔空投送的组件（src/awdl/helper.c，以 root 运行）的日志。暂停着的时候 `ifconfig awdl0` 的 flags 里没有 UP
 # （cargo test --lib awdl 以普通用户运行编译进来的组件，只检查协议：不是 root 关不上 awdl0）
 log stream --predicate 'subsystem == "app.airhand.awdl"' --level debug
+
+# macOS 登录项（#194）：从“应用程序”运行打包的 Airhand.app，启动完成后只留菜单栏图标。
+# 空闲时不应每隔约 2 秒就出现一批读取。停在“设置 → 本机”不操作时再测一次，结果应相同。
+sudo fs_usage -w -f filesys -t 30 backgroundtaskmanagementd | grep -F 'Contents/MacOS/airhand'
 ```
+
+在 macOS 系统设置中关掉 Airhand 的“登录时打开”，切回 Airhand 的“设置 → 本机”，确认开关随之关闭，重启 Airhand 后也不会自行打开。`npm run tauri dev` 不从 App 包运行，无法验证登录项。
 
 测画面流畅度或音画同步时请用 release 构建：被控端回退到 CPU 缩放时，调试构建从 4K 缩到 1080p 每帧可能要约 0.5 秒。
 
@@ -128,6 +134,8 @@ target\release\airhand.exe --uninstall     # 删除服务和开机启动项
 `bash client/scripts/linux-test.sh` 一次跑完上面所有测试（单元、X11 采集与输入注入、声音环回、端到端、前端）。X11 相关测试会开全屏窗口、注入键鼠，所以脚本自己开一个 Xvfb 虚拟屏幕，不影响当前桌面；没有 PulseAudio / PipeWire 时跳过声音测试。需要 `sudo apt install xvfb x11-apps`。
 
 在登录的 Wayland 桌面上，从 `client/src-tauri/` 运行 `cargo test --lib wayland_capture -- --ignored --nocapture`，在系统提示里选一块屏并允许共享。测试打印门户授予的设备和实际首帧尺寸，不发送输入。启动本地中转服务器后，还可以在同一桌面运行 `cargo test --lib e2e_roundtrip -- --ignored --nocapture` 验证授权、编码和传输（Wayland 下跳过剪贴板检查）。用另一个控制端实测时，检查拒绝不会反复弹窗、缩放后鼠标位置准确、从系统停止共享后控制端断开。
+
+`cargo test --lib portal_restore -- --ignored` 使用私有 `dbus-daemon` 和模拟门户检查授权参数及令牌轮换。`cargo test --lib wlr_headless -- --ignored` 需要 `sway` 和 `swaymsg`，在单独启动的无头桌面上检查双屏、缩放、仅观看、键鼠和布局变化，不操作当前桌面。
 
 在 Windows 上可以用 WSL2（Ubuntu 24.04 测过，WSLg 自带 PulseAudio）：
 

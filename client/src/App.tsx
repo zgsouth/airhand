@@ -15,6 +15,7 @@ import { setLang, useLang } from "./lib/i18n";
 import { markPlatform } from "./lib/platform";
 import { checkOnStartup } from "./lib/update";
 import { isDesktop, store, useStore } from "./lib/store";
+import { watchVisibility } from "./lib/visibility";
 
 markPlatform();
 
@@ -62,6 +63,7 @@ function Main() {
   const immersive = useStore((s) => s.immersive);
 
   useEffect(() => {
+    const unVisibility = watchVisibility(document, store.setConsoleHidden, api.frame?.visibilityWindow());
     const unLang = api.onLangChanged(setLang);
     void api.appInfo().then((info) => {
       store.setApp(info);
@@ -114,6 +116,7 @@ function Main() {
     document.addEventListener("fullscreenchange", onFullscreenChange);
     const unWinFs = api.onWindowFullscreenExit(exitImmersive);
     return () => {
+      unVisibility();
       unStatus();
       unOnline();
       unLang();

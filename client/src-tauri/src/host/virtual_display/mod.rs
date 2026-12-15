@@ -30,7 +30,7 @@
 //!   本机屏幕不会在重连的间隙里露出来）。控制端断线之后本机有人按键、点鼠标（或者按了之后不久控制端
 //!   断线了：手机上划掉了应用）就不等它重连，马上锁屏、关掉防窥（[`block`]、[`curtain`] 告诉 `host::ending`）。
 //!   本机的人想结束还连着的控制端开的防窥：断开网络，过一会儿会话断了，再按一下键（锁着屏）；或者重启电脑；
-//! * 关掉时停用虚拟显示器，按 Windows 记着的设置恢复本机的显示器（改设置时从不存进 Windows 的显示设置数据库，
+//! * 关掉时停用虚拟显示器，按 Windows 记着的设置恢复本机的显示器（隔离布局不存进 Windows 的显示设置数据库，
 //!   见 [`topology`]）。进程意外退出、断电重启之后，下次启动时恢复（[`recover`]）。macOS 上进程退出时系统自己
 //!   恢复（gamma 表、窗口、事件监听都是这个进程的）；
 //! * 被控端的 `config.toml` 里 `privacy_mode = false` 时不允许（[`PrivacyState::NotAllowed`]）。
@@ -47,6 +47,8 @@
 
 #[cfg(windows)]
 mod block;
+#[cfg(windows)]
+mod controls;
 #[cfg(windows)]
 pub(crate) use block::blocking_input;
 #[cfg(target_os = "macos")]
@@ -78,6 +80,8 @@ use tokio::sync::watch;
 
 use crate::config::PrivacyPolicy;
 use crate::host::ending;
+#[cfg(windows)]
+use plan::Capture;
 
 /// 这个平台有防窥模式（告诉控制端它的状态，控制端才显示这个开关）
 const HAS_PRIVACY: bool = cfg!(any(windows, target_os = "macos"));
@@ -90,8 +94,14 @@ const PRIVACY_HOLD_MAX: Duration = Duration::from_secs(90);
 const SESSION_LINGER: Duration = Duration::from_secs(30);
 /// 会话开始时没有显示器：最多等虚拟显示器这么久
 pub const APPEAR_WAIT: Duration = Duration::from_secs(15);
+/// 会话启动时每 300ms、之后每 2s 列一次屏。一次空列表可能只是切换显示模式；
+/// 会话不再报告时也不能一直拿旧的空列表重启设备。
+#[cfg(windows)]
+const EMPTY_SETTLE: Duration = Duration::from_secs(1);
+#[cfg(windows)]
+const REPORT_EXPIRY: Duration = Duration::from_secs(5);
 
-/// 一个显示模式：虚拟显示器用和本机主显示器一样的（控制端看到的画面大小不变）
+/// 像素尺寸和刷新率。逐屏 DPI 由管理线程在模式切换后单独处理。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mode {
     pub width: u32,
@@ -125,13 +135,26 @@ struct Hub {
     displays: watch::Sender<u64>,
 }
 
+/// 各会话枚举的是同一个桌面，只保留最近的报告。报告者退出、停止报告或看到本机屏就不再干预补屏。
+#[cfg(windows)]
+struct CaptureReport {
+    session_id: u64,
+    capture: Capture,
+    since: Instant,
+    last: Instant,
+}
+
 #[derive(Default)]
 struct Wanted {
+    #[cfg(windows)]
+    controls: controls::Controls,
     /// 有哪些会话
     sessions: HashSet<u64>,
+    #[cfg(windows)]
+    report: Option<CaptureReport>,
     /// 要用扩展屏的会话。失败的只记着状态，不再占着屏
     extensions: HashMap<u64, Extension>,
-    /// 第一个使用者决定共享屏的尺寸，直到最后一个使用者离开。旧控制端没有指定尺寸。
+    /// 第一个使用者决定尺寸，独占时可以交换宽高。旧控制端没有指定尺寸。
     extension_size: Option<ExtensionResolution>,
     /// 本机的连接策略，与当前是否正在防窥分开。
     policy: PrivacyPolicy,
@@ -250,6 +273,14 @@ impl Wanted {
 
     fn leave(&mut self, id: u64, now: Instant) {
         self.sessions.remove(&id);
+        #[cfg(windows)]
+        if self.controls.desktops.remove(&id) {
+            displays_changed();
+        }
+        #[cfg(windows)]
+        if self.report.as_ref().is_some_and(|r| r.session_id == id) {
+            self.report = None;
+        }
         self.extensions.remove(&id);
         if self.holders.remove(&id) && self.holders.is_empty() {
             // 等 host::ending 先锁屏，或者给断线的控制端重连的时间。
@@ -277,6 +308,38 @@ impl Wanted {
             .any(|s| !matches!(s, Extension::Failed))
     }
 
+    fn extension_shared(&self, id: u64) -> bool {
+        self.extensions
+            .iter()
+            .any(|(&other, s)| other != id && !matches!(s, Extension::Failed))
+    }
+
+    /// 检查和变更在同一把锁里。不能挤掉刚加入的使用者，也不能用重复请求推迟建屏超时。
+    fn orient_extension(
+        &mut self,
+        id: u64,
+        landscape: bool,
+        now: Instant,
+    ) -> Option<ExtensionResolution> {
+        let mut size = self.extension_size?;
+        if !matches!(self.extensions.get(&id), Some(Extension::On))
+            || size.width == size.height
+            || (size.width > size.height) == landscape
+            || self.extension_shared(id)
+            || !self.usable
+            || !self.running
+            || self.stopping
+            || self.privacy(now)
+            || self.on
+        {
+            return None;
+        }
+        std::mem::swap(&mut size.width, &mut size.height);
+        self.extension_size = Some(size);
+        self.extensions.insert(id, Extension::Starting(now));
+        Some(size)
+    }
+
     fn set_extension(
         &mut self,
         id: u64,
@@ -301,6 +364,10 @@ impl Wanted {
             // 已经在用的屏不能改大小，否则会打断别的会话。旧控制端仍可加入任意尺寸。
             if !self.extending() {
                 self.extension_size = size;
+                #[cfg(windows)]
+                {
+                    self.controls.extension_scale = 0;
+                }
             } else if size.is_some() && size != self.extension_size {
                 self.extensions.insert(id, Extension::Failed);
                 return;
@@ -345,6 +412,49 @@ impl Wanted {
     #[cfg(any(windows, target_os = "macos"))]
     fn sessions(&self, now: Instant) -> bool {
         !self.sessions.is_empty() || self.idle_since.is_some_and(|t| now < t + SESSION_LINGER)
+    }
+
+    #[cfg(windows)]
+    fn capture(&self, now: Instant) -> Capture {
+        let Some(r) = &self.report else {
+            return Capture::Other;
+        };
+        if self.stopping
+            || !self.usable
+            || self.privacy(now)
+            || self.extending()
+            || now.saturating_duration_since(r.last) >= REPORT_EXPIRY
+            || (r.capture == Capture::Empty && r.last.duration_since(r.since) < EMPTY_SETTLE)
+        {
+            return Capture::Other;
+        }
+        r.capture
+    }
+
+    #[cfg(windows)]
+    fn report_displays(&mut self, id: u64, capture: Capture, now: Instant) {
+        let before = self.capture(now);
+        if capture == Capture::Other || !self.usable || self.privacy(now) || self.extending() {
+            self.report = None;
+        } else if let Some(r) = &mut self.report
+            && r.capture == capture
+            && now.duration_since(r.last) < REPORT_EXPIRY
+        {
+            r.last = now;
+            r.session_id = id;
+        } else {
+            self.report = Some(CaptureReport {
+                session_id: id,
+                capture,
+                since: now,
+                last: now,
+            });
+        }
+        let after = self.capture(now);
+        if before != after {
+            tracing::info!(session_id = id, capture = ?after, "desktop capture availability changed");
+            self.poke();
+        }
     }
 
     #[cfg(windows)]
@@ -523,6 +633,14 @@ impl Lease {
     pub(super) fn confirm_desktop(&self, presence: &ending::Slot, requested: bool) {
         let mut w = HUB.wants.lock().unwrap();
         let first = presence.confirmed(self.session_id, true);
+        #[cfg(windows)]
+        {
+            w.controls.desktops.insert(self.session_id);
+            if first {
+                w.controls.desktop = Default::default();
+            }
+            displays_changed();
+        }
         if HAS_PRIVACY {
             w.start_privacy(self.session_id, first, requested, Instant::now());
             publish(&w);
@@ -545,6 +663,18 @@ impl Lease {
         w.poke();
         // 共用已有屏、尺寸冲突或防窥时可能没有系统显示事件。
         displays_changed();
+    }
+
+    pub fn extension_shared(&self) -> bool {
+        HUB.wants.lock().unwrap().extension_shared(self.session_id)
+    }
+
+    pub fn orient_extension(&self, landscape: bool) -> Option<ExtensionResolution> {
+        let mut w = HUB.wants.lock().unwrap();
+        let size = w.orient_extension(self.session_id, landscape, Instant::now())?;
+        w.poke();
+        displays_changed();
+        Some(size)
     }
 
     pub fn extension(&self, ready: bool) -> Option<ExtensionState> {
@@ -575,12 +705,36 @@ impl Lease {
     pub fn can_fill_in(&self) -> bool {
         HUB.wants.lock().unwrap().usable
     }
+
+    /// 只报告实际枚举结果；驱动设置、启用和停用始终由管理线程串行处理。
+    pub(super) fn report_displays(
+        &self,
+        _displays: Option<&[airhand_proto::session::DisplayInfo]>,
+        _fill_in: Option<&str>,
+    ) {
+        #[cfg(windows)]
+        {
+            let capture = match _displays {
+                Some([]) => Capture::Empty,
+                Some([d]) if Some(d.name.as_str()) == _fill_in => Capture::VirtualOnly,
+                _ => Capture::Other,
+            };
+            HUB.wants
+                .lock()
+                .unwrap()
+                .report_displays(self.session_id, capture, Instant::now());
+        }
+    }
 }
 
 impl Drop for Lease {
     fn drop(&mut self) {
         let mut w = HUB.wants.lock().unwrap();
+        let extended = w.extensions.contains_key(&self.session_id);
         w.leave(self.session_id, Instant::now());
+        if extended && w.extending() {
+            displays_changed();
+        }
         publish(&w);
         w.poke();
     }
@@ -590,6 +744,10 @@ impl Drop for Lease {
 /// 防窥马上关掉。还有会话开着它（例如断线的控制端带着它重连上了）时什么也不做
 pub fn release_privacy() {
     let mut w = HUB.wants.lock().unwrap();
+    #[cfg(windows)]
+    if w.controls.desktops.is_empty() {
+        w.controls.desktop = Default::default();
+    }
     if !w.holders.is_empty() || w.linger.is_none() {
         return;
     }
@@ -737,6 +895,42 @@ mod tests {
             policy,
             ..Default::default()
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn fill_recovery_requires_repeated_fresh_reports_from_live_sessions() {
+        let mut w = desktop(PrivacyPolicy::Manual);
+        let t = Instant::now();
+        w.report_displays(1, Capture::Empty, t);
+        // 一次空列表再等多久也不算；另一个会话看到画面时撤回。
+        assert_eq!(w.capture(t + EMPTY_SETTLE), Capture::Other);
+        w.report_displays(1, Capture::Empty, t + EMPTY_SETTLE);
+        assert!(w.poked);
+        assert_eq!(w.capture(t + EMPTY_SETTLE), Capture::Empty);
+        w.stopping = true;
+        assert_eq!(w.capture(t + EMPTY_SETTLE), Capture::Other);
+        w.stopping = false;
+        w.holders.insert(2);
+        assert_eq!(w.capture(t + EMPTY_SETTLE), Capture::Other);
+        w.holders.clear();
+        w.report_displays(2, Capture::Other, t + EMPTY_SETTLE);
+        assert_eq!(w.capture(t + EMPTY_SETTLE), Capture::Other);
+        let t = t + EMPTY_SETTLE;
+        w.report_displays(1, Capture::Empty, t);
+        w.report_displays(1, Capture::Empty, t + EMPTY_SETTLE);
+        let t = t + EMPTY_SETTLE + REPORT_EXPIRY;
+        assert_eq!(w.capture(t), Capture::Other);
+        w.report_displays(1, Capture::Empty, t);
+        assert_eq!(w.capture(t), Capture::Other);
+        w.report_displays(1, Capture::Empty, t + EMPTY_SETTLE);
+        let t = t + EMPTY_SETTLE;
+        for id in 1..=4 {
+            w.leave(id, t);
+        }
+        assert_eq!(w.capture(t), Capture::Other);
+        assert!(w.sessions(t));
+        assert!(!w.sessions(t + SESSION_LINGER));
     }
 
     #[cfg(any(windows, target_os = "macos"))]
@@ -951,6 +1145,42 @@ mod tests {
         w.set_extension(2, false, None, now);
         w.set_extension(1, true, wide, now);
         assert_eq!(w.extension_size, wide);
+    }
+
+    #[test]
+    fn orientation_only_swaps_an_exclusive_ready_extension() {
+        let mut w = Wanted {
+            running: true,
+            usable: true,
+            sessions: HashSet::from([1, 2]),
+            ..Wanted::default()
+        };
+        let now = Instant::now();
+        let portrait = Some(ExtensionResolution {
+            width: 1080,
+            height: 2400,
+        });
+        let landscape = Some(ExtensionResolution {
+            width: 2400,
+            height: 1080,
+        });
+        w.set_extension(1, true, portrait, now);
+        assert_eq!(w.orient_extension(1, true, now), None);
+        assert_eq!(w.extension(1, true, now), ExtensionState::On);
+        assert_eq!(w.orient_extension(2, true, now), None);
+        assert_eq!(w.orient_extension(1, false, now), None);
+        w.set_extension(2, true, portrait, now);
+        assert_eq!(w.orient_extension(1, true, now), None);
+        assert_eq!(w.extension_size, portrait);
+        w.leave(2, now);
+        assert_eq!(w.orient_extension(1, true, now), landscape);
+        assert_eq!(w.extension(1, false, now), ExtensionState::Starting);
+        assert_eq!(w.orient_extension(1, false, now), None);
+        assert_eq!(w.extension(1, true, now), ExtensionState::On);
+        assert_eq!(w.orient_extension(1, false, now), portrait);
+        assert_eq!(w.extension(1, true, now), ExtensionState::On);
+        w.on = true;
+        assert_eq!(w.orient_extension(1, true, now), None);
     }
 
     #[test]

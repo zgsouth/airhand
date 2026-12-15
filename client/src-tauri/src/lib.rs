@@ -424,6 +424,13 @@ enum Action {
     SetRemoteTerminal {
         on: bool,
     },
+    #[cfg(target_os = "linux")]
+    SetWaylandMode {
+        mode: config::wayland::Mode,
+    },
+    EndTerminal {
+        number: u32,
+    },
     #[cfg(windows)]
     SetVirtualDisplayGpu {
         gpu: String,
@@ -440,6 +447,9 @@ enum Action {
     SetAutostart {
         on: bool,
     },
+    /// macOS：打开“设置 → 本机”或从系统设置切回来时，重新读取登录项
+    #[cfg(target_os = "macos")]
+    RefreshAutostart,
     /// Windows 安装版：启动被控端服务
     StartService,
     /// macOS：远程控制时暂停隔空投送
@@ -501,6 +511,25 @@ fn do_action(app: &AppHandle, action: Action) {
                 h.set_remote_terminal(&state.hub, on);
             }
         }
+        #[cfg(target_os = "linux")]
+        Action::SetWaylandMode { mode } => {
+            if state.services.lock().unwrap().host.is_some() && host::wayland::active() {
+                let hub = state.hub.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if config::wayland::set(mode).is_ok() {
+                        hub.send_modify(|_| {});
+                    } else {
+                        warn!("can't save the Wayland sharing mode");
+                    }
+                });
+            }
+        }
+        Action::EndTerminal { number } => match &state.services.lock().unwrap().host {
+            Some(Hosting::InProcess(_)) => host::terminal::host().terminate(number),
+            #[cfg(windows)]
+            Some(Hosting::Service(link)) => link.send(winsvc::ipc::ToAgent::EndTerminal { number }),
+            None => {}
+        },
         #[cfg(windows)]
         Action::SetVirtualDisplayGpu { gpu } => match &state.services.lock().unwrap().host {
             Some(Hosting::Service(link)) => {
@@ -534,6 +563,8 @@ fn do_action(app: &AppHandle, action: Action) {
             }
         }
         Action::SetAutostart { on } => set_autostart(app, on),
+        #[cfg(target_os = "macos")]
+        Action::RefreshAutostart => refresh_login_item(state.hub.clone()),
         Action::StartService => {
             #[cfg(windows)]
             std::thread::spawn(|| {
@@ -597,8 +628,7 @@ fn set_autostart(app: &AppHandle, on: bool) {
     #[cfg(target_os = "macos")]
     {
         let hub = app.state::<AppState>().hub.clone();
-        // 会经 XPC 问系统，不在主线程上等。要在系统设置里允许时，打开的是系统设置
-        std::thread::spawn(move || match login_item::set(on, true) {
+        login_item::run_async(move || match login_item::set(on, true) {
             Ok(s) => {
                 info!(state = ?s, "open at login changed");
                 record_login_item(s);
@@ -829,9 +859,43 @@ fn host_view(state: &AppState) -> status::HostView {
     status::HostView::of(&state.hub.borrow(), hosting)
 }
 
+/// 仅主窗口可查看本机终端，不走控制端 WebSocket，也不向其他窗口广播。
+#[tauri::command]
+async fn read_terminal(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    number: u32,
+    offset: u64,
+) -> Result<Option<host::terminal::TerminalChunk>, Problem> {
+    if window.label() != CONSOLE {
+        return Err(Problem::NoSession);
+    }
+    #[cfg(windows)]
+    if state.service_mode {
+        let reply = match &state.services.lock().unwrap().host {
+            Some(Hosting::Service(link)) => link.read_terminal(number, offset),
+            _ => return Err(Problem::NoSession),
+        };
+        return tokio::time::timeout(Duration::from_secs(3), reply)
+            .await
+            .map_err(Problem::failed)?
+            .map_err(Problem::failed);
+    }
+    #[cfg(not(windows))]
+    let _ = state;
+    Ok(host::terminal::read(number, offset))
+}
+
 /// 主窗口里对本机和 Airhand 本身的操作（见 [`Action`]）
 #[tauri::command]
-fn app_action(app: AppHandle, action: Action) {
+fn app_action(app: AppHandle, window: tauri::WebviewWindow, action: Action) {
+    // 可能允许免本机确认的共享方式只在本机主窗口里设置。
+    #[cfg(target_os = "linux")]
+    if matches!(action, Action::SetWaylandMode { .. }) && window.label() != CONSOLE {
+        return;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = window;
     do_action(&app, action);
 }
 
@@ -1099,6 +1163,7 @@ pub fn run() {
             set_language,
             set_theme,
             host_state,
+            read_terminal,
             virtual_display_gpus,
             app_action,
             clipboard_text,
@@ -1355,8 +1420,7 @@ fn start_service_link(_app: &AppHandle, _hub: &StatusHub) -> Hosting {
     unreachable!("the host only runs as a service on Windows")
 }
 
-/// macOS：用户在系统设置里授予 / 收回权限、打开 / 关掉登录时自动启动时刷新托盘菜单
-/// （菜单里有未授权的提示、登录时自动启动的勾选）。
+/// macOS：屏幕录制、辅助功能权限变化时刷新托盘和主页的未授权提示。
 #[cfg(target_os = "macos")]
 fn watch_permissions(hub: StatusHub) {
     tauri::async_runtime::spawn(async move {
@@ -1373,21 +1437,28 @@ fn watch_permissions(hub: StatusHub) {
                 last = now;
                 hub.send_modify(|_| {});
             }
-            // 问系统要几毫秒到几十毫秒（XPC），不占用异步运行时的线程
-            let Ok(item) = tokio::task::spawn_blocking(login_item::state).await else {
-                continue;
-            };
-            let before = hub.borrow().login_item;
-            // 还没查过（启动时由 login_item_startup 查）或者没变：不动
-            if before.is_none() || item == before {
-                continue;
-            }
-            info!(state = ?item, "open at login changed in System Settings");
-            if let Some(s) = item {
-                record_login_item(s);
-            }
-            hub.send_modify(|st| st.login_item = item);
         }
+    });
+}
+
+/// 查询 SMAppService.status 可能让 backgroundtaskmanagementd 重读整个可执行文件（#194）。
+/// 不跟着权限轮询，只在用户查看“设置 → 本机”时同步系统里的改动，不重新登记。
+#[cfg(target_os = "macos")]
+fn refresh_login_item(hub: StatusHub) {
+    login_item::run_async(move || {
+        let before = hub.borrow().login_item;
+        if before.is_none() {
+            return;
+        }
+        let item = login_item::state();
+        if item == before {
+            return;
+        }
+        info!(state = ?item, "open at login changed in System Settings");
+        if let Some(s) = item {
+            record_login_item(s);
+        }
+        hub.send_modify(|st| st.login_item = item);
     });
 }
 
@@ -1396,7 +1467,7 @@ fn watch_permissions(hub: StatusHub) {
 #[cfg(target_os = "macos")]
 fn login_item_startup(hub: StatusHub) {
     use login_item::State;
-    std::thread::spawn(move || {
+    login_item::run_async(move || {
         let mut state = login_item::state();
         if config::autostart_default_pending() {
             match state {
