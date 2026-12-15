@@ -267,12 +267,16 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
     res.json({ platform, auto_check: auto, min_version: minVersion });
   });
 
-  // ---------- 管理：上传 ----------
-  app.post('/admin/releases', authMiddleware, upload.single('file'), async (req, res) => {
+  /**
+   * 保存上传的安装包并返回记录。
+   * `forcedPlatform` 给固定平台的接口用；`publish` 上传完直接发布；
+   * `overwrite` 同一平台+通道+版本号已有记录时用新包替换（保留 id，方便同一版本反复构建重发）。
+   */
+  async function receiveUpload(req, res, { forcedPlatform = '', publish = false, overwrite = false, dmgOnly = false } = {}) {
     const tmp = req.file?.path;
     try {
       if (!req.file) return res.status(400).json({ error: '缺少安装包文件（字段名 file）' });
-      const platform = String(req.body.platform || '').toLowerCase();
+      const platform = forcedPlatform || String(req.body.platform || '').toLowerCase();
       const channel = String(req.body.channel || 'stable').toLowerCase();
       const version = String(req.body.version || '').trim().replace(/^v/i, '');
       if (!PLATFORMS.includes(platform)) return res.status(400).json({ error: 'platform 不合法' });
@@ -282,23 +286,52 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
         return res.status(400).json({ error: 'version 必须是 X.Y.Z 或 X.Y.Z-rc.N' });
       }
       const filename = req.file.originalname || `${platform}-${version}`;
+      if (dmgOnly && !/\.dmg$/i.test(filename)) {
+        return res.status(400).json({ error: 'macOS 安装包必须是 .dmg 文件' });
+      }
       const notes = String(req.body.notes || '').slice(0, 8000);
       const mandatory = req.body.mandatory === '1' || req.body.mandatory === 'true' ? 1 : 0;
       const sha256 = await sha256File(tmp);
+      const now = Date.now();
 
-      const info = db.prepare(`
-        INSERT INTO releases (platform, channel, version, build, filename, stored, size, sha256, notes, mandatory, published, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-      `).run(platform, channel, version, build, filename, '', req.file.size, sha256, notes, mandatory, Date.now());
-      const id = Number(info.lastInsertRowid);
-      const stored = `${id}-${filename.replace(/[^\w.\-]+/g, '_')}`.slice(0, 120);
-      fs.renameSync(tmp, path.join(dir, stored));
-      db.prepare('UPDATE releases SET stored = ? WHERE id = ?').run(stored, id);
-      console.log('[release] 上传', platform, version, humanSize(req.file.size), sha256.slice(0, 12));
+      const old = overwrite
+        ? db.prepare('SELECT * FROM releases WHERE platform = ? AND channel = ? AND version = ?').get(platform, channel, version)
+        : null;
+      let id;
+      if (old) {
+        id = old.id;
+        const stored = `${id}-${filename.replace(/[^\w.\-]+/g, '_')}`.slice(0, 120);
+        fs.renameSync(tmp, path.join(dir, stored));
+        if (old.stored && old.stored !== stored) {
+          const oldFile = path.join(dir, old.stored);
+          if (fs.existsSync(oldFile)) fs.unlinkSync(oldFile);
+        }
+        db.prepare(`
+          UPDATE releases
+          SET filename = ?, stored = ?, size = ?, sha256 = ?, notes = ?, mandatory = ?,
+              published = ?, published_at = ?
+          WHERE id = ?
+        `).run(
+          filename, stored, req.file.size, sha256, notes, mandatory,
+          publish ? 1 : old.published,
+          publish ? now : old.published_at,
+          id,
+        );
+      } else {
+        const info = db.prepare(`
+          INSERT INTO releases (platform, channel, version, build, filename, stored, size, sha256, notes, mandatory, published, created_at, published_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(platform, channel, version, build, filename, '', req.file.size, sha256, notes, mandatory, publish ? 1 : 0, now, publish ? now : null);
+        id = Number(info.lastInsertRowid);
+        const stored = `${id}-${filename.replace(/[^\w.\-]+/g, '_')}`.slice(0, 120);
+        fs.renameSync(tmp, path.join(dir, stored));
+        db.prepare('UPDATE releases SET stored = ? WHERE id = ?').run(stored, id);
+      }
+      console.log('[release]', old ? '替换' : '上传', platform, version, humanSize(req.file.size), sha256.slice(0, 12), publish ? '并发布' : '');
       res.json(rowJson(db.prepare('SELECT * FROM releases WHERE id = ?').get(id)));
     } catch (e) {
       console.error('[release] 上传失败', e);
-      res.status(500).json({ error: String(e.message || e) });
+      if (!res.headersSent) res.status(500).json({ error: String(e.message || e) });
     } finally {
       // 出错时把临时文件清掉，别把 staging 塞满
       if (tmp && fs.existsSync(tmp)) {
@@ -309,7 +342,34 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
         }
       }
     }
-  });
+  }
+
+  // ---------- 局域网发布：macOS dmg（上传 + 立即发布） ----------
+  // build-macos.sh 打包完直接调它，不用登录（构建脚本里没有存密码），所以只认 TCP 对端地址：
+  // 只允许 192.168.* 的局域网请求；不看 X-Forwarded-For（请求头可以伪造）。
+  // 同一版本号重复上传会覆盖旧记录，方便没改版本号时反复构建重发。
+  const isLan192 = (addr) => {
+    const m = String(addr || '').match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/i);
+    if (!m) return false;
+    const o = m.slice(1).map(Number);
+    return o.every((n) => n >= 0 && n <= 255) && o[0] === 192 && o[1] === 168;
+  };
+  app.post(
+    '/release/publish/macos',
+    (req, res, next) => {
+      const addr = req.socket.remoteAddress || '';
+      if (!isLan192(addr)) {
+        console.warn('[release] 拒绝非 192.168 地址的 macOS 发布请求:', addr);
+        return res.status(403).json({ error: '这个接口只允许 192.168.* 局域网地址调用' });
+      }
+      next();
+    },
+    upload.single('file'),
+    (req, res) => receiveUpload(req, res, { forcedPlatform: 'macos', publish: true, overwrite: true, dmgOnly: true }),
+  );
+
+  // ---------- 管理：上传 ----------
+  app.post('/admin/releases', authMiddleware, upload.single('file'), (req, res) => receiveUpload(req, res));
 
   // ---------- 管理：发布 / 撤回 ----------
   app.post('/admin/releases/:id/publish', authMiddleware, (req, res) => {

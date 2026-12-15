@@ -33,6 +33,7 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | GET | `/release/latest?platform=&channel=&current=` | 否 | 有没有新版：返回那条发布（含 `version/size/sha256/notes/path`），已是最新返回 204 |
 | GET | `/release/check?platform=&channel=&current=` | 否 | 一次拿全：`{policy, force, release}`。policy = `auto_check / min_version`（只在启动时查，没有间隔） |
 | GET | `/release/:id/download` | 否 | 下载安装包，支持 Range（断点续传） |
+| POST | `/release/publish/macos` | 否（仅 `192.168.*` 来源） | 上传 macOS `.dmg` 并立即发布：multipart `file`、`version`，可选 `channel`（默认 `stable`）、`notes`、`mandatory`。同一平台+通道+版本号已有记录时用新包覆盖（保留 id），供 `scripts/build-macos.sh` 自动发布 |
 | GET | `/admin` | 登录后 | 管理台网页：登录后顶部切「设备管理 / 发布管理」，`/` 会跳到它 |
 | GET | `/admin/policy` | Bearer | 各平台的更新策略 |
 | PUT | `/admin/policy/:platform` | Bearer | `{auto_check, min_version}` |

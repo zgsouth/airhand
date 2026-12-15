@@ -8,6 +8,7 @@
 #   ./scripts/build-macos.sh --check      # 只体检环境（含签名证书），不编译、不改钥匙串
 #   ./scripts/build-macos.sh --ios        # 额外打 ipa（要完整 Xcode + xcodegen）
 #   ./scripts/build-macos.sh --clean      # 先清掉 target 再打（换依赖、编译出怪问题时用）
+#   ./scripts/build-macos.sh --no-upload  # 打完不自动上传发布（默认会传到 AIRHAND_ACCOUNT_API）
 #
 # 必须提供三个构建期变量（客户端的服务器地址是编译时烧进去的，不设就是空值）：
 #   AIRHAND_SERVER         192.168.110.176:4433        中转服务器，host:port
@@ -19,6 +20,9 @@
 #   AIRHAND_CERT_PASSWORD  p12 的密码（没密码就不设）
 #   AIRHAND_SIGN_IDENTITY  签名证书的名字，例如 "Airhand Dev"；不设就从 p12 里读证书名
 #                          两个都没有就用临时签名（ad-hoc），每次重编后权限都要重新授权
+#   AIRHAND_RELEASE_CHANNEL 发布通道：stable（默认）/ beta
+#   AIRHAND_RELEASE_NOTES   更新说明
+#   AIRHAND_RELEASE_MANDATORY 1 = 强制更新（默认 0）
 #
 # 也可以写进仓库根目录的 .build-env（不进 Git），内容形如：
 #   AIRHAND_SERVER=192.168.110.176:4433
@@ -49,12 +53,14 @@ export PATH
 unset _d
 
 PULL=1
+UPLOAD=1
 IOS=0
 CLEAN=0
 CHECK=0
 for arg in "$@"; do
   case "$arg" in
     --no-pull) PULL=0 ;;
+    --no-upload) UPLOAD=0 ;;
     --ios) IOS=1 ;;
     --clean) CLEAN=1 ;;
     --check) CHECK=1 ;;
@@ -455,9 +461,71 @@ if [ "$IOS" = 1 ]; then
   say "${GRN}✓ ipa：$IPA${RST}"
 fi
 
+# ---------- 发布到账号服务 ----------
+step "发布 macOS 版本"
+VER="$(node -e "console.log(require('./client/src-tauri/tauri.conf.json').version)")"
+PUBLISHED_URL=""
+if [ "$UPLOAD" = 0 ]; then
+  say "跳过上传（--no-upload）"
+elif [ -z "$DMG" ]; then
+  warn "没有 dmg，跳过发布 $VER"
+elif [ -z "${AIRHAND_ACCOUNT_API:-}" ]; then
+  warn "没设 AIRHAND_ACCOUNT_API，跳过上传（要自动发布就在 .build-env 里配上账号服务地址）"
+else
+  command -v curl >/dev/null 2>&1 || die "没装 curl，没法上传 dmg"
+  REL_CHANNEL="${AIRHAND_RELEASE_CHANNEL:-stable}"
+  REL_NOTES="${AIRHAND_RELEASE_NOTES:-}"
+  REL_MANDATORY="${AIRHAND_RELEASE_MANDATORY:-0}"
+  case "$REL_CHANNEL" in
+    stable|beta) ;;
+    *) die "AIRHAND_RELEASE_CHANNEL 只能是 stable 或 beta" ;;
+  esac
+  case "$REL_MANDATORY" in
+    1|true) REL_MANDATORY=1 ;;
+    0|false|'') REL_MANDATORY=0 ;;
+    *) die "AIRHAND_RELEASE_MANDATORY 只能是 1 或 0" ;;
+  esac
+  DMG_NAME="$(basename "$DMG")"
+  RES="$(mktemp)"; ERR="$(mktemp)"
+  say "上传 $DMG_NAME（$(du -h "$DMG" | awk '{print $1}')）→ $AIRHAND_ACCOUNT_API/release/publish/macos"
+  if ! HTTP_CODE="$(curl -sS -o "$RES" -w '%{http_code}' \
+      -X POST "$AIRHAND_ACCOUNT_API/release/publish/macos" \
+      -F "file=@$DMG;filename=$DMG_NAME;type=application/octet-stream" \
+      -F "version=$VER" \
+      -F "channel=$REL_CHANNEL" \
+      -F "notes=$REL_NOTES" \
+      -F "mandatory=$REL_MANDATORY" \
+      2>"$ERR")"; then
+    cat "$ERR" >&2
+    rm -f "$RES" "$ERR"
+    die "上传失败：连不上 $AIRHAND_ACCOUNT_API（接口只允许 192.168.* 局域网地址调用，确认网络和地址）"
+  fi
+  if [ "$HTTP_CODE" != "200" ]; then
+    warn "账号服务返回 HTTP $HTTP_CODE：$(cat "$RES")"
+    rm -f "$RES" "$ERR"
+    die "发布 $VER 失败"
+  fi
+  if ! UPLOAD_OUT="$(node -e '
+    const fs = require("node:fs");
+    const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const base = process.argv[2];
+    const url = /^https?:/i.test(r.url || "") ? r.url : base + r.path;
+    console.log(`id=${r.id}  ${r.platform}/${r.channel}  v${r.version}  sha256=${String(r.sha256).slice(0, 16)}…`);
+    console.log(`url=${url}`);
+  ' "$RES" "$AIRHAND_ACCOUNT_API")"; then
+    warn "上传成功但返回内容看不懂：$(cat "$RES")"
+    rm -f "$RES" "$ERR"
+    die "读取发布结果失败"
+  fi
+  PUBLISHED_URL="$(printf '%s\n' "$UPLOAD_OUT" | sed -n 's/^url=//p' | head -1)"
+  say "  $(printf '%s\n' "$UPLOAD_OUT" | head -1)"
+  if [ -n "$PUBLISHED_URL" ]; then say "  下载地址：$PUBLISHED_URL"; fi
+  rm -f "$RES" "$ERR"
+  say "${GRN}✓ 已发布 macOS $VER 并设为可更新${RST}"
+fi
+
 # ---------- 收尾 ----------
 step "完成"
-VER="$(node -e "console.log(require('./client/src-tauri/tauri.conf.json').version)")"
 say "版本：$VER（$(git rev-parse --short HEAD)）"
 TAG="$(git describe --tags --exact-match 2>/dev/null || true)"
 if [ -n "$TAG" ] && [ "v$VER" != "$TAG" ]; then
@@ -469,7 +537,9 @@ if [ -z "$SIGN_LINE" ]; then
 else
   say "固定签名：第一次授权一次，之后覆盖安装都保留"
 fi
-if [ -n "${AIRHAND_ACCOUNT_API:-}" ]; then
+if [ -n "$PUBLISHED_URL" ]; then
+  say "已上传发布：$PUBLISHED_URL"
+elif [ -n "${AIRHAND_ACCOUNT_API:-}" ]; then
   say "发布：把 dmg 传到管理台 ${AIRHAND_ACCOUNT_API}/admin → 发布管理"
 else
   say "发布：把 dmg 传到账号服务的 /admin → 发布管理（没设 AIRHAND_ACCOUNT_API，自己填地址）"

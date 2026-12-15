@@ -158,6 +158,11 @@ account-api ── releases 表（platform / channel / version / build / sha256 
 1. 进「发布管理」，选平台、通道，填版本号（`0.4.6` 或 `0.4.6-rc.1`），写更新说明，选安装包，上传
 2. 列表里点「发布」；发错了点「撤回」
 
+macOS 可以直接用构建脚本发布：`./scripts/build-macos.sh` 打完 dmg 后会调用
+`POST /release/publish/macos` 上传并立即发布（版本号取 `tauri.conf.json`；同一版本重传会覆盖旧包）。
+这个接口不需要登录，但服务端只接受来自 `192.168.*` 局域网地址的请求（其它来源返回 403）。
+不想自动传就加 `--no-upload`；更新说明用 `AIRHAND_RELEASE_NOTES`，通道用 `AIRHAND_RELEASE_CHANNEL`。
+
 ### 更新策略（后台配，客户端照着执行）
 
 管理台第三个标签「更新策略」，每个平台一行：
@@ -178,7 +183,7 @@ account-api ── releases 表（platform / channel / version / build / sha256 
 
 - **版本号必须是 `X.Y.Z` 或 `X.Y.Z-rc.N`**：服务端按 `主*1000000 + 次*10000 + 修订*100 + 后缀（rc.N→N，正式版→99）`
   算 build 号，和 Android 的 `versionCode` 一套规则，所以别用 `0.4`、`v0.4.5.1` 这种写法；
-- **同一平台 + 同一通道 + 同一版本号只能有一条**，要重发先删掉旧的；
+- **同一平台 + 同一通道 + 同一版本号只能有一条**：管理台上要重发先删掉旧的；`POST /release/publish/macos`（macOS 构建脚本自动发布）会用新包覆盖旧的；
 - 客户端下完会校验 `sha256` 和大小，不对就删掉重来；
 - 包放在 `/data/releases`（和 SQLite 同一个卷），**备份 `account-data/` 时包也一起备份**；
 - 三个平台的行为不一样：
@@ -211,6 +216,9 @@ Android `core/Updates.kt` + `ui/phone/SettingsTab.kt`。更新源地址就是登
 - token 是 HMAC-SHA256 自签的，没有过期时间：换服务器上的 `TOKEN_SECRET` 会让所有客户端立刻失效（要重新登录）
 - 配对码在服务器上用 AES-256-GCM 加密存，列表接口永远不返回它；换 `DEVICE_SECRET` 会让已存的配对码全部解不开
   （所有设备要重新配对），两个密钥都别乱换，并且和 `account-data/` 一起备份
+- `POST /release/publish/macos` 不验登录 token，只按 TCP 对端地址限制为 `192.168.*` 局域网
+  （看的是 socket 地址，不信 `X-Forwarded-For`）；不要把 account-api 端口通过公网反代暴露出去，
+  否则该接口会拒绝所有请求或失去这层来源限制
 
 ## 设备什么时候出现在列表里
 
