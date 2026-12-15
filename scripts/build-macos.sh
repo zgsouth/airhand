@@ -528,9 +528,18 @@ elif [ -z "${AIRHAND_ACCOUNT_API:-}" ]; then
   warn "没设 AIRHAND_ACCOUNT_API，跳过上传（要自动发布就在 .build-env 里配上账号服务地址）"
 elif [ -z "${AIRHAND_RELEASE_TOKEN:-}" ]; then
   warn "没设 AIRHAND_RELEASE_TOKEN，跳过上传（到管理台「发布管理 → 上传凭证」创建一个带有效期的凭证，写进 .build-env；不想自动传就加 --no-upload）"
+  if [ -f "$ROOT/.build-env" ] && grep -Eq '^[[:space:]]*#[[:space:]]*AIRHAND_RELEASE_TOKEN=' "$ROOT/.build-env"; then
+    warn ".build-env 里的 AIRHAND_RELEASE_TOKEN 那行被 # 注释掉了，去掉行首的 # 才会生效"
+  fi
 else
   command -v curl >/dev/null 2>&1 || die "没装 curl，没法上传 dmg"
-  REL_TOKEN="$AIRHAND_RELEASE_TOKEN"
+  # 去掉首尾空白（.build-env 里手写时容易多带空格），并检查前缀
+  REL_TOKEN="$(printf '%s' "$AIRHAND_RELEASE_TOKEN" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+  [ -n "$REL_TOKEN" ] || die "AIRHAND_RELEASE_TOKEN 是空的（到管理台「发布管理 → 上传凭证」创建一个）"
+  case "$REL_TOKEN" in
+    ahr_*) ;;
+    *) warn "AIRHAND_RELEASE_TOKEN 不是 ahr_ 开头（发布凭证应以 ahr_ 开头，aha_ 是软件上传凭证，不能混用）" ;;
+  esac
   REL_CHANNEL="${AIRHAND_RELEASE_CHANNEL:-stable}"
   REL_NOTES="${AIRHAND_RELEASE_NOTES:-}"
   REL_MANDATORY="${AIRHAND_RELEASE_MANDATORY:-0}"
