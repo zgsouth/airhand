@@ -2,17 +2,32 @@
 //
 // 和 Airhand 更新机制（releases.js）互不相干，只是共用同一个 account-api、同一份 SQLite 和 /data 卷：
 //   * 一份软件一条 apps 记录（名称、slug、简介、详细介绍、官网），可以挂多个版本的安装包（app_files）；
+//     description 存 Markdown，公开下载页渲染成 HTML（支持标题/列表/代码块/图片，图片可用 base64 data URL）；
 //   * 管理台「软件管理」里上传 / 编辑 / 删除，上传时相同 slug（或同名）会更新简介并追加版本；
 //   * POST /apps/upload 是给脚本直接调的上传接口：multipart 一次带上所有信息，和 macOS 发布接口一样
-//     只允许 192.168.* 局域网来源、不需要登录；
+//     只允许 192.168.* 局域网来源、不需要登录，但必须带管理台「软件管理」里创建的上传凭证
+//     （请求头 Authorization: Bearer <凭证>，或 X-Upload-Token）；
 //   * 公开下载页 GET /app/:slug（HTML），下载直链 GET /app/:slug/download（最新版）或
 //     /app/:slug/download/:fileId（指定版本），支持 Range；JSON 列表 GET /apps、GET /apps/:slug。
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const multer = require('multer');
+const MarkdownIt = require('markdown-it');
 
-const MAX_TEXT = 100000;
+// 详细介绍按 Markdown 渲染（下载页展示），禁止原始 HTML（html:false，标签会被转义），
+// 链接/图片协议由 markdown-it 校验：http(s)、站内相对路径、data:image/(png|jpeg|gif|webp) 放行，
+// javascript: / data:image/svg+xml 等会被丢弃，所以可以放心贴 base64 图片。
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
+const defaultLinkOpen =
+  md.renderer.rules.link_open || ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
+md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  tokens[idx].attrSet('target', '_blank');
+  tokens[idx].attrSet('rel', 'noopener noreferrer');
+  return defaultLinkOpen(tokens, idx, options, env, self);
+};
+
+const MAX_TEXT = 4 * 1024 * 1024; // 详细介绍：Markdown，允许内嵌 base64 图片，放宽到约 400 万字
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -84,7 +99,7 @@ function fmtDate(ms) {
  * @param {import('express').Express} app
  * @param {{ db: import('better-sqlite3').Database, authMiddleware: Function }} deps
  */
-module.exports = function registerApps(app, { db, authMiddleware }) {
+module.exports = function registerApps(app, { db, authMiddleware, requireUploadToken }) {
   const dir = process.env.APPS_DIR || '/data/apps';
   fs.mkdirSync(dir, { recursive: true });
   const staging = path.join(dir, '.staging');
@@ -120,7 +135,7 @@ module.exports = function registerApps(app, { db, authMiddleware }) {
 
   const upload = multer({
     storage: multer.diskStorage({ destination: staging }),
-    limits: { fileSize: 1024 * 1024 * 1024 }, // 软件包可能比 Airhand 安装包大，放宽到 1 GB
+    limits: { fileSize: 1024 * 1024 * 1024, fieldSize: 8 * 1024 * 1024 }, // 软件包放宽到 1 GB；description 可能带 base64 图片
   });
 
   const baseUrl = () => (process.env.PUBLIC_BASE_URL || '').replace(/\/$/, '');
@@ -438,7 +453,9 @@ module.exports = function registerApps(app, { db, authMiddleware }) {
   });
 
   // ---------- 脚本上传接口：一次带上所有信息 ----------
-  // 和 macOS 发布接口一样：不登录（脚本里没有密码），只允许 192.168.* 局域网直连。
+  // 和 macOS 发布接口一样：不登录（脚本里没有密码），两道校验：
+  //   1. 只允许 192.168.* 局域网直连；
+  //   2. 必须带管理台「软件管理」里创建的上传凭证：Authorization: Bearer <凭证>（或 X-Upload-Token）。
   // multipart 字段：file（必填）、name、slug、version、summary、description、homepage、notes。
   // slug 相同会更新信息并追加版本；同一版本号重传则替换旧文件。
   app.post(
@@ -451,6 +468,7 @@ module.exports = function registerApps(app, { db, authMiddleware }) {
       }
       next();
     },
+    requireUploadToken('apps'),
     upload.single('file'),
     receiveUpload,
   );
@@ -511,7 +529,24 @@ function renderPage(app) {
   .badge { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:999px; background:#eef3ff;
     color:var(--brand); font-size:12px; vertical-align:middle; }
   h2 { font-size:15px; margin:0 0 10px; }
-  .desc { white-space:pre-wrap; word-break:break-word; color:#2b3446; }
+  .md { color:#2b3446; word-break:break-word; overflow-wrap:anywhere; }
+  .md > :first-child { margin-top:0; }
+  .md > :last-child { margin-bottom:0; }
+  .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin:18px 0 8px; line-height:1.35; color:var(--ink); }
+  .md h1 { font-size:21px; } .md h2 { font-size:18px; } .md h3 { font-size:16px; } .md h4, .md h5, .md h6 { font-size:15px; }
+  .md p { margin:10px 0; }
+  .md ul, .md ol { margin:10px 0; padding-left:22px; }
+  .md li { margin:4px 0; }
+  .md a { color:var(--brand); text-decoration:none; }
+  .md a:hover { text-decoration:underline; }
+  .md img { max-width:100%; height:auto; border-radius:10px; border:1px solid var(--line); display:block; margin:12px 0; }
+  .md code { font:12.5px/1.5 ui-monospace, Consolas, monospace; background:#f2f5fa; padding:1px 5px; border-radius:5px; }
+  .md pre { background:#f6f8fc; border:1px solid var(--line); border-radius:10px; padding:12px 14px; overflow-x:auto; margin:12px 0; }
+  .md pre code { background:none; padding:0; font-size:12.5px; }
+  .md blockquote { margin:12px 0; padding:6px 14px; border-left:3px solid #c9d6ee; background:#f8faff; color:#4a5568; border-radius:0 8px 8px 0; }
+  .md table { margin:12px 0; border:1px solid #e8edf5; }
+  .md th, .md td { border:1px solid #e8edf5; padding:7px 10px; }
+  .md hr { border:0; border-top:1px solid var(--line); margin:18px 0; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
   th, td { text-align:left; padding:9px 8px; border-bottom:1px solid #f0f3f8; vertical-align:top; }
   th { color:var(--dim); font-weight:500; white-space:nowrap; }
@@ -544,7 +579,7 @@ function renderPage(app) {
     ${safeHref ? `<p class="meta" style="margin:8px 0 0">官网：<a class="home" href="${esc(safeHref)}" target="_blank" rel="noopener noreferrer">${esc(safeHref)}</a></p>` : ''}
   </div>
 
-  ${app.description ? `<div class="card"><h2>软件介绍</h2><div class="desc">${esc(app.description)}</div></div>` : ''}
+  ${app.description ? `<div class="card"><h2>软件介绍</h2><div class="md">${md.render(app.description)}</div></div>` : ''}
 
   ${files.length ? `<div class="card">
     <h2>所有版本</h2>

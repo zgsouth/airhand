@@ -149,6 +149,15 @@
   .app-file-notes { color: var(--dim); font-size: 12px; white-space: pre-wrap; max-width: 260px; }
   .login-wrap { max-width: 380px; margin: 60px auto 0; }
   .empty { color: var(--dim); text-align: center; padding: 28px 0; }
+  /* 上传凭证 */
+  .token-summary { cursor: pointer; font-size: 13px; color: var(--dim); }
+  .token-example {
+    margin: 8px 0 0; padding: 12px 14px; background: #f6f8fc; border: 1px solid var(--line);
+    border-radius: 8px; font: 12px/1.6 ui-monospace, Consolas, "SF Mono", monospace;
+    color: #1f2937; overflow-x: auto; white-space: pre;
+  }
+  .token-code { font: 12px ui-monospace, Consolas, monospace; color: #2b3446; }
+  .token-table td { vertical-align: middle; }
 </style>
 </head>
 <body>
@@ -242,6 +251,35 @@
         </table>
         <div class="msg" id="relMsg"></div>
       </div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">上传凭证（macOS 脚本发布用）</h2>
+          <span class="hint">调用 <code>POST /release/publish/macos</code> 必须带 <code>Authorization: Bearer &lt;凭证&gt;</code>，过期自动失效</span>
+        </div>
+        <div class="row" style="margin-top:14px;align-items:flex-end;gap:10px;flex-wrap:wrap">
+          <div><label>凭证名称（备注）</label><input id="relTokenName" type="text" placeholder="例如 发布脚本 / 我的 Mac" /></div>
+          <div><label>有效期</label>
+            <select id="relTokenDays">
+              <option value="1">1 天</option>
+              <option value="7">7 天</option>
+              <option value="30" selected>30 天</option>
+              <option value="90">90 天</option>
+              <option value="365">365 天</option>
+            </select>
+          </div>
+          <button class="primary" id="relTokenCreate">创建凭证</button>
+          <span class="msg" id="relTokenMsg" style="margin:0"></span>
+        </div>
+        <table style="margin-top:10px">
+          <thead><tr><th>名称</th><th>凭证</th><th>有效期至</th><th>最近使用</th><th style="width:210px">操作</th></tr></thead>
+          <tbody id="relTokenRows"></tbody>
+        </table>
+        <details style="margin-top:10px">
+          <summary class="token-summary">使用示例（.build-env 自动上传 / curl 直接调用）</summary>
+          <pre id="relTokenExample" class="token-example"></pre>
+        </details>
+      </div>
     </section>
 
     <!-- 更新策略 -->
@@ -276,7 +314,7 @@
           <div><label>版本号（可选）</label><input id="appVersion" type="text" placeholder="1.0.0" /></div>
           <div><label>官网（可选）</label><input id="appHomepage" type="text" placeholder="https://..." /></div>
           <div style="grid-column:1/-1"><label>一句话简介</label><input id="appSummary" type="text" placeholder="显示在标题下方" /></div>
-          <div style="grid-column:1/-1"><label>详细介绍</label><textarea id="appDescription" placeholder="软件的用途、功能、注意事项……"></textarea></div>
+          <div style="grid-column:1/-1"><label>详细介绍（支持 Markdown：标题、列表、代码块、表格，图片可用 base64）</label><textarea id="appDescription" placeholder="支持 Markdown，例如：&#10;## 功能&#10;- 自动上传&#10;&#10;图片写法：![截图](data:image/png;base64,iVBORw0KGgo...)"></textarea></div>
           <div style="grid-column:1/-1"><label>这个版本的说明（可选）</label><textarea id="appNotes" style="min-height:56px" placeholder="这一版改了什么"></textarea></div>
           <div style="grid-column:1/-1"><label>安装包（.dmg / .zip / .pkg 都行）</label><input id="appFile" type="file" /></div>
         </div>
@@ -294,6 +332,35 @@
         <div id="appList"></div>
         <div class="msg" id="appMsg"></div>
       </div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">上传凭证（脚本上传软件用）</h2>
+          <span class="hint">调用 <code>POST /apps/upload</code> 必须带 <code>Authorization: Bearer &lt;凭证&gt;</code>，过期自动失效</span>
+        </div>
+        <div class="row" style="margin-top:14px;align-items:flex-end;gap:10px;flex-wrap:wrap">
+          <div><label>凭证名称（备注）</label><input id="appTokenName" type="text" placeholder="例如 上传脚本 / 打包机" /></div>
+          <div><label>有效期</label>
+            <select id="appTokenDays">
+              <option value="1">1 天</option>
+              <option value="7">7 天</option>
+              <option value="30" selected>30 天</option>
+              <option value="90">90 天</option>
+              <option value="365">365 天</option>
+            </select>
+          </div>
+          <button class="primary" id="appTokenCreate">创建凭证</button>
+          <span class="msg" id="appTokenMsg" style="margin:0"></span>
+        </div>
+        <table style="margin-top:10px">
+          <thead><tr><th>名称</th><th>凭证</th><th>有效期至</th><th>最近使用</th><th style="width:210px">操作</th></tr></thead>
+          <tbody id="appTokenRows"></tbody>
+        </table>
+        <details style="margin-top:10px">
+          <summary class="token-summary">使用示例（curl 直接上传）</summary>
+          <pre id="appTokenExample" class="token-example"></pre>
+        </details>
+      </div>
     </section>
   </section>
 </main>
@@ -307,6 +374,7 @@ let devices = [];
 let releases = [];
 let policies = [];
 let apps = [];
+let uploadTokens = { release: [], apps: [] };
 let tab = 'devices';
 
 const PLATFORM_LABEL = { windows: 'Windows', android: 'Android', macos: 'macOS' };
@@ -340,6 +408,7 @@ function logout(note) {
   devices = [];
   releases = [];
   apps = [];
+  uploadTokens = { release: [], apps: [] };
   show('panel', false);
   show('login', true);
   show('logoutBtn', false);
@@ -383,6 +452,8 @@ function enterPanel() {
   void loadReleases();
   void loadPolicy();
   void loadApps();
+  void loadTokens('release');
+  void loadTokens('apps');
 }
 
 function selectTab(next) {
@@ -738,6 +809,16 @@ async function loadPolicy() {
 
 
 // ---------- 软件管理（自研 macOS 软件） ----------
+// 管理台列表里只展示简介摘要，避免把大段 base64 图片文本整块铺出来
+function appDescExcerpt(s) {
+  return String(s || '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '[图片：$1]')
+    .replace(/[#>*`_\-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200);
+}
+
 function appUrl(a, path) {
   const url = a && path === 'page'
     ? (a.page_url || location.origin + a.page_path)
@@ -801,7 +882,7 @@ function renderApps() {
           <button class="mini-btn danger" data-act="delete-app">删除软件</button>
         </div>
       </div>
-      ${a.description ? `<div class="app-desc">${esc(a.description)}</div>` : ''}
+      ${a.description ? `<div class="app-desc">${esc(appDescExcerpt(a.description))}${a.description.length > 200 ? '…' : ''}</div>` : ''}
       ${a.homepage ? `<div class="app-meta">官网：<a href="${esc(a.homepage)}" target="_blank" rel="noopener">${esc(a.homepage)}</a></div>` : ''}
       <div class="app-meta">下载页：<a href="${esc(a.page_path)}" target="_blank" rel="noopener">${esc(pageUrl)}</a></div>
       <table class="app-files">
@@ -814,7 +895,7 @@ function renderApps() {
           <div><label>标识 slug</label><input class="edit-slug" type="text" value="${esc(a.slug)}" /></div>
           <div><label>官网</label><input class="edit-homepage" type="text" value="${esc(a.homepage || '')}" placeholder="https://..." /></div>
           <div><label>一句话简介</label><input class="edit-summary" type="text" value="${esc(a.summary || '')}" /></div>
-          <div style="grid-column:1/-1"><label>详细介绍</label><textarea class="edit-description" style="min-height:88px">${esc(a.description || '')}</textarea></div>
+          <div style="grid-column:1/-1"><label>详细介绍（支持 Markdown，图片可用 base64：![说明](data:image/png;base64,...)）</label><textarea class="edit-description" style="min-height:88px">${esc(a.description || '')}</textarea></div>
         </div>
         <div class="row" style="margin-top:10px">
           <button class="primary" data-act="save-edit">保存</button>
@@ -939,6 +1020,150 @@ $('appList').addEventListener('click', async (e) => {
 $('tabApps').onclick = () => selectTab('apps');
 $('appReload').onclick = loadApps;
 $('appUploadBtn').onclick = uploadApp;
+
+// ---------- 上传凭证（发布管理 / 软件管理共用逻辑） ----------
+const TOKEN_SCOPE_PREFIX = { release: 'rel', apps: 'app' };
+
+function fmtDateTime(ms) {
+  if (!ms) return '—';
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function tokenExample(scope, raw) {
+  const t = raw || '<上传凭证>';
+  const origin = location.origin;
+  if (scope === 'release') {
+    return [
+      '# 方式一：写进仓库根目录 .build-env，之后 ./scripts/build-macos.sh 自动上传',
+      `AIRHAND_ACCOUNT_API=${origin}`,
+      `AIRHAND_RELEASE_TOKEN=${t}`,
+      '',
+      '# 方式二：curl 直接调用（multipart，file 字段为 .dmg，version 必填）',
+      `curl -X POST ${origin}/release/publish/macos \\`,
+      `  -H "Authorization: Bearer ${t}" \\`,
+      '  -F file=@Airhand_0.4.7_macos-universal.dmg \\',
+      '  -F version=0.4.7 \\',
+      '  -F channel=stable \\',
+      "  -F notes='这一版改了什么' \\",
+      '  -F mandatory=0',
+    ].join('\n');
+  }
+  return [
+    `curl -X POST ${origin}/apps/upload \\`,
+    `  -H "Authorization: Bearer ${t}" \\`,
+    '  -F file=@MyTool-1.0.0.dmg \\',
+    "  -F name='MyTool' \\",
+    '  -F slug=mytool \\',
+    '  -F version=1.0.0 \\',
+    "  -F homepage='https://example.com/mytool' \\",
+    "  -F summary='一句话简介' \\",
+    "  -F description='详细介绍' \\",
+    "  -F notes='这个版本的说明'",
+  ].join('\n');
+}
+
+function tokenMsgId(scope) {
+  return TOKEN_SCOPE_PREFIX[scope] + 'TokenMsg';
+}
+
+function renderTokens(scope) {
+  const p = TOKEN_SCOPE_PREFIX[scope];
+  const list = uploadTokens[scope] || [];
+  const tbody = $(p + 'TokenRows');
+  tbody.innerHTML = '';
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty">还没有上传凭证；没有凭证调用上传接口会返回 401</td></tr>';
+    return;
+  }
+  for (const t of list) {
+    const tr = document.createElement('tr');
+    tr.className = 'token-table';
+    tr.innerHTML = `
+      <td>${esc(t.name)}</td>
+      <td><code class="token-code" title="${esc(t.token)}">${esc(t.token.slice(0, 12))}…</code></td>
+      <td style="white-space:nowrap">${fmtDateTime(t.expires_at)} ${t.expired ? '<span class="pill off">已过期</span>' : ''}</td>
+      <td style="white-space:nowrap">${t.last_used_at ? fmtDateTime(t.last_used_at) + `（${t.used_count || 1} 次）` : '未使用'}</td>
+      <td style="white-space:nowrap">
+        <button class="mini-btn" data-act="copy-token" data-id="${t.id}">复制凭证</button>
+        <button class="mini-btn" data-act="copy-example" data-id="${t.id}">复制示例</button>
+        <button class="mini-btn danger" data-act="delete-token" data-id="${t.id}">删除</button>
+      </td>`;
+    tbody.append(tr);
+  }
+}
+
+async function loadTokens(scope) {
+  const p = TOKEN_SCOPE_PREFIX[scope];
+  try {
+    const rows = await api('/admin/upload-tokens?scope=' + scope);
+    uploadTokens[scope] = Array.isArray(rows) ? rows : [];
+    renderTokens(scope);
+    const usable = uploadTokens[scope].find((t) => !t.expired);
+    $(p + 'TokenExample').textContent = tokenExample(scope, usable ? usable.token : '');
+  } catch (e) {
+    if (e.message !== 'unauthorized') setMsg(tokenMsgId(scope), e.message, 'bad');
+  }
+}
+
+async function createToken(scope) {
+  const p = TOKEN_SCOPE_PREFIX[scope];
+  const name = $(p + 'TokenName').value.trim();
+  const days = Number($(p + 'TokenDays').value);
+  try {
+    const t = await api('/admin/upload-tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, scope, days }),
+    });
+    $(p + 'TokenName').value = '';
+    setMsg(tokenMsgId(scope), `已创建「${t.name}」，有效期至 ${fmtDateTime(t.expires_at)}，点「复制凭证」保存`, 'good');
+    await loadTokens(scope);
+    const example = $(p + 'TokenExample');
+    example.textContent = tokenExample(scope, t.token);
+    const details = example.closest('details');
+    if (details) details.open = true;
+  } catch (e) {
+    setMsg(tokenMsgId(scope), e.message, 'bad');
+  }
+}
+
+async function copyTokenText(text, label, scope) {
+  try {
+    await navigator.clipboard.writeText(text);
+    setMsg(tokenMsgId(scope), `已复制${label}`, 'good');
+  } catch {
+    window.prompt(`复制${label}：`, text);
+  }
+}
+
+function bindTokenTable(scope) {
+  const p = TOKEN_SCOPE_PREFIX[scope];
+  $(p + 'TokenRows').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const t = (uploadTokens[scope] || []).find((x) => x.id === Number(btn.dataset.id));
+    if (!t) return;
+    const act = btn.dataset.act;
+    if (act === 'copy-token') return copyTokenText(t.token, '凭证', scope);
+    if (act === 'copy-example') return copyTokenText(tokenExample(scope, t.token), '使用示例', scope);
+    if (act === 'delete-token') {
+      if (!confirm(`删除凭证「${t.name}」？用它的脚本会立刻上传失败。`)) return;
+      try {
+        await api('/admin/upload-tokens/' + t.id, { method: 'DELETE' });
+        setMsg(tokenMsgId(scope), '已删除凭证', 'good');
+        await loadTokens(scope);
+      } catch (err2) {
+        setMsg(tokenMsgId(scope), err2.message, 'bad');
+      }
+    }
+  });
+  $(p + 'TokenCreate').onclick = () => createToken(scope);
+}
+
+bindTokenTable('release');
+bindTokenTable('apps');
 
 // ---------- 绑定 ----------
 $('loginBtn').onclick = login;

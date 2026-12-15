@@ -166,10 +166,12 @@ macOS 可以直接用构建脚本发布：`./scripts/build-macos.sh` 打完 dmg 
 
 自动发布需要配置的东西：
 
-1. **account-api 要升级到 0.3.3 或更新的镜像**（`POST /release/publish/macos` 是 0.3.2 加的，软件管理是 0.3.3 加的）；
-2. **Mac 和 NAS 在同一个 `192.168.*` 局域网里**，并且直接访问 account-api 端口（不要经过反向代理，
+1. **account-api 要升级到 0.3.4 或更新的镜像**（`POST /release/publish/macos` 是 0.3.2 加的，软件管理是 0.3.3 加的，上传凭证是 0.3.4 加的）；
+2. **在管理台「发布管理 → 上传凭证」创建一个凭证**，选好有效期（1 / 7 / 30 / 90 / 365 天），复制凭证（`ahr_` 开头）；
+   过期或删掉后上传立即被拒绝（401）；凭证只能在发布管理里用，不能拿去传软件；
+3. **Mac 和 NAS 在同一个 `192.168.*` 局域网里**，并且直接访问 account-api 端口（不要经过反向代理，
    否则服务端看到的是代理地址而不是你的 Mac，会返回 403）；
-3. **仓库根目录的 `.build-env` 里配好账号服务地址**（发布和客户端预填登录地址共用这一项）：
+4. **仓库根目录的 `.build-env` 里配好账号服务地址和上传凭证**（发布和客户端预填登录地址共用地址这一项）：
 
    ```bash
    AIRHAND_SERVER=192.168.110.176:4433
@@ -179,15 +181,28 @@ macOS 可以直接用构建脚本发布：`./scripts/build-macos.sh` 打完 dmg 
    AIRHAND_RELEASE_CHANNEL=stable   # stable（默认）/ beta
    AIRHAND_RELEASE_NOTES=修复了...  # 更新说明
    AIRHAND_RELEASE_MANDATORY=0      # 1 = 强制更新
+   AIRHAND_RELEASE_TOKEN=ahr_xxxxxxxx  # 发布管理 → 上传凭证里创建的凭证
    ```
 
-4. **发新版本前先把版本号改大**（`client/src-tauri/tauri.conf.json`、`client/package.json`、
+5. **发新版本前先把版本号改大**（`client/src-tauri/tauri.conf.json`、`client/package.json`、
    `client/src-tauri/Cargo.toml`、根 `Cargo.toml` 保持同一版本，例如 `0.4.7`）。客户端只会把
    build 号更大的包当成更新；同版本重传只是替换安装包文件，已经装着该版本的客户端不会收到提示。
 
 配置好后直接 `./scripts/build-macos.sh` 即可；日志里出现
 `已发布 macOS <版本> 并设为可更新` 就表示上传成功，同时会打印下载地址。不想自动传就加 `--no-upload`。
-没设 `AIRHAND_ACCOUNT_API` 时会跳过上传并给出提示（构建本身照常完成）。
+没设 `AIRHAND_ACCOUNT_API` 或 `AIRHAND_RELEASE_TOKEN` 时会跳过上传并给出提示（构建本身照常完成）。
+
+也可以不用脚本，直接 curl 调接口（同样要带凭证）：
+
+```bash
+curl -X POST http://192.168.110.176:8080/release/publish/macos \
+  -H 'Authorization: Bearer ahr_xxxxxxxx' \
+  -F file=@Airhand_0.4.7_macos-universal.dmg \
+  -F version=0.4.7 \
+  -F channel=stable \
+  -F notes='这一版改了什么' \
+  -F mandatory=0
+```
 
 ### 更新策略（后台配，客户端照着执行）
 
@@ -229,17 +244,24 @@ macOS 可以直接用构建脚本发布：`./scripts/build-macos.sh` 打完 dmg 
 和 Airhand 自身的更新机制无关，专门托管自己开发的 macOS 小工具。管理台「软件管理」里上传
 名称、slug、版本、官网、一句话简介、详细介绍、版本说明和安装包，服务端自动生成：
 
+- **详细介绍是 Markdown**：下载页会渲染成 HTML（标题、列表、表格、代码块、引用、链接、图片），
+  图片可以直接用 base64：`![说明](data:image/png;base64,...)`（支持 png / jpeg / gif / webp）。
+  原始 HTML 会被转义，`javascript:` 链接会被过滤；管理台列表里只显示文字摘要。
+
 - 公开下载页：`http://<NAS>:<端口>/app/<slug>`（简介、详细介绍、版本列表、每个版本的下载链接）
 - 最新版直链：`http://<NAS>:<端口>/app/<slug>/download`（支持 Range）
 - 软件列表 JSON：`http://<NAS>:<端口>/apps`
 
-脚本可以直接调用 `POST /apps/upload` 一次传完所有信息（不需要登录，只允许 `192.168.*` 局域网直连）：
+脚本可以先在管理台「软件管理 → 上传凭证」创建一个软件上传凭证（`aha_` 开头，可设有效期），然后调用
+`POST /apps/upload` 一次传完所有信息（不需要登录，只允许 `192.168.*` 局域网直连，但必须带凭证；
+凭证过期/删除返回 401，拿发布凭证来传软件返回 403）：
 
 ```bash
 curl -X POST http://192.168.110.176:8080/apps/upload \
+  -H 'Authorization: Bearer aha_xxxxxxxx' \
   -F file=@MyTool-1.0.0.dmg -F name='MyTool' -F slug=mytool -F version=1.0.0 \
   -F homepage='https://example.com/mytool' -F summary='一句话简介' \
-  -F description='详细介绍' -F notes='1.0.0 更新说明'
+  -F description='## 功能介绍（Markdown，可嵌 base64 图片）' -F notes='1.0.0 更新说明'
 ```
 
 规则：`slug` 不填按名字自动生成；同名再次上传复用同一个软件记录；同一版本号重传替换旧文件；

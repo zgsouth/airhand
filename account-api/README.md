@@ -33,7 +33,7 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | GET | `/release/latest?platform=&channel=&current=` | 否 | 有没有新版：返回那条发布（含 `version/size/sha256/notes/path`），已是最新返回 204 |
 | GET | `/release/check?platform=&channel=&current=` | 否 | 一次拿全：`{policy, force, release}`。policy = `auto_check / min_version`（只在启动时查，没有间隔） |
 | GET | `/release/:id/download` | 否 | 下载安装包，支持 Range（断点续传） |
-| POST | `/release/publish/macos` | 否（仅 `192.168.*` 来源） | 上传 macOS `.dmg` 并立即发布：multipart `file`、`version`，可选 `channel`（默认 `stable`）、`notes`、`mandatory`。同一平台+通道+版本号已有记录时用新包覆盖（保留 id），供 `scripts/build-macos.sh` 自动发布 |
+| POST | `/release/publish/macos` | 上传凭证（仅 `192.168.*` 来源） | 上传 macOS `.dmg` 并立即发布：请求头 `Authorization: Bearer <发布凭证>`，multipart `file`、`version`，可选 `channel`（默认 `stable`）、`notes`、`mandatory`。同一平台+通道+版本号已有记录时用新包覆盖（保留 id），供 `scripts/build-macos.sh` 自动发布 |
 | GET | `/admin` | 登录后 | 管理台网页：登录后顶部切「设备管理 / 发布管理 / 更新策略 / 软件管理」，`/` 会跳到它 |
 | GET | `/admin/policy` | Bearer | 各平台的更新策略 |
 | PUT | `/admin/policy/:platform` | Bearer | `{auto_check, min_version}` |
@@ -43,15 +43,18 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | DELETE | `/admin/releases/:id` | Bearer | 删除记录和文件 |
 | GET | `/apps` | 否 | 自研软件列表（JSON）：含 `slug/name/summary/description/homepage/latest/files`，以及 `page_path/page_url/download_path/download_url` |
 | GET | `/apps/:slug` | 否 | 单个软件 JSON |
-| GET | `/app/:slug` | 否 | 公开下载页（HTML）：简介、详细介绍、版本列表、下载按钮 |
+| GET | `/app/:slug` | 否 | 公开下载页（HTML）：简介、Markdown 渲染的详细介绍（支持 base64 图片）、版本列表、下载按钮 |
 | GET | `/app/:slug/download` | 否 | 下载最新版本（支持 Range，带 `Content-Disposition`） |
 | GET | `/app/:slug/download/:fileId` | 否 | 下载指定版本；同一版本号重传会替换旧文件 |
-| POST | `/apps/upload` | 否（仅 `192.168.*` 来源） | 一次上传软件全部信息：multipart `file`（必填）、`name`、`slug`、`version`、`summary`、`description`、`homepage`、`notes`。同名复用同一 slug；slug 相同则更新信息并追加版本；同版本重传覆盖旧文件。返回软件 JSON（含下载链接） |
+| POST | `/apps/upload` | 上传凭证（仅 `192.168.*` 来源） | 一次上传软件全部信息：请求头 `Authorization: Bearer <软件凭证>`，multipart `file`（必填）、`name`、`slug`、`version`、`summary`、`description`、`homepage`、`notes`。同名复用同一 slug；slug 相同则更新信息并追加版本；同版本重传覆盖旧文件。返回软件 JSON（含下载链接） |
 | GET | `/admin/apps` | Bearer | 软件列表（管理用） |
 | POST | `/admin/apps` | Bearer | 管理台上传：字段同 `/apps/upload`，不限制来源（已鉴权） |
 | PUT | `/admin/apps/:id` | Bearer | `{name, slug, summary, description, homepage}` 修改软件信息 |
 | DELETE | `/admin/apps/:id` | Bearer | 删除软件及其全部文件 |
 | DELETE | `/admin/apps/:id/files/:fileId` | Bearer | 删除某个版本的文件 |
+| GET | `/admin/upload-tokens?scope=` | Bearer | 上传凭证列表；`scope` = `release`（macOS 发布）/ `apps`（软件上传） |
+| POST | `/admin/upload-tokens` | Bearer | 创建凭证：`{name?, scope, days?}`（默认 30 天，最长 3650 天）或 `{name?, scope, expires_at}`（毫秒时间戳），返回含明文 `token` |
+| DELETE | `/admin/upload-tokens/:id` | Bearer | 删除凭证，立即失效 |
 
 ## 环境变量
 
@@ -75,7 +78,7 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 ```bash
 cd account-api
 ./build-image.sh                 # 用 package.json 里的版本
-./build-image.sh --bump 0.3.3    # 先把版本号改成 0.3.3（package.json / lock / server.js 三处）再构建
+./build-image.sh --bump 0.3.4    # 先把版本号改成 0.3.4（package.json / lock / server.js 三处）再构建
 ./build-image.sh --arch arm64    # 给 ARM NAS 打
 ```
 
@@ -92,9 +95,9 @@ cd account-api
 # --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
 # 老版本 Docker 的 docker load 会认为这是多架构索引而报错
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t account-api:0.3.3 --load .
+  -t account-api:0.3.4 --load .
 
-docker image inspect account-api:0.3.3 --format '{{.Architecture}}'   # 应为 amd64
+docker image inspect account-api:0.3.4 --format '{{.Architecture}}'   # 应为 amd64
 ```
 
 国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -112,12 +115,12 @@ Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来
 
 ```bash
 # Mac 上：先按上面构建，再导出 OCI 包
-docker save account-api:0.3.3 -o /tmp/oci.tar
+docker save account-api:0.3.4 -o /tmp/oci.tar
 
 # 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
 docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
   --override-arch amd64 --override-os linux \
-  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.3
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.4
 ```
 
 NAS 上：
@@ -133,7 +136,7 @@ docker load -i account-api-amd64.tar.gz
 
 ## NAS 部署
 
-镜像导入后 tag 就是 `account-api:0.3.3`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
+镜像导入后 tag 就是 `account-api:0.3.4`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
 
 ```bash
 cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET
@@ -161,15 +164,18 @@ YAML 锚点（`&logging` / `*logging`）、去掉了 `${VAR:?必须填}` 插值�
 
 和 Airhand 自身的更新机制无关，用来托管自己开发的 macOS 小工具：管理台「软件管理」标签页里上传
 （名称、slug、版本、官网、一句话简介、详细介绍、版本说明、安装包），自动生成公开下载页和下载直链。
+详细介绍存 Markdown，下载页渲染成 HTML（标题、列表、表格、代码块、图片等）；图片可用 base64：
+`![说明](data:image/png;base64,...)`（支持 png/jpeg/gif/webp；原始 HTML 会被转义）。管理台列表里只显示文字摘要。
 
 - 公开下载页：`http://<NAS>:8080/app/<slug>`
 - 最新版直链：`http://<NAS>:8080/app/<slug>/download`
 - 全部软件 JSON：`http://<NAS>:8080/apps`
 
-脚本一次上传全部信息（只允许 `192.168.*` 局域网直连，不需要登录）：
+脚本一次上传全部信息（只允许 `192.168.*` 局域网直连，不需要登录，但必须带上管理台「软件管理 → 上传凭证」里创建的有效凭证；凭证分类型，软件凭证不能用于 macOS 发布，反之亦然）：
 
 ```bash
 curl -X POST http://192.168.110.176:8080/apps/upload \
+  -H 'Authorization: Bearer aha_xxxxxxxx' \
   -F file=@MyTool-1.0.0.dmg \
   -F name='MyTool' \
   -F slug=mytool \
@@ -182,6 +188,10 @@ curl -X POST http://192.168.110.176:8080/apps/upload \
 
 规则：`slug` 不填会按名字自动生成；同名再次上传沿用同一个软件记录；同一 `version` 重传替换旧文件；
 下载链接默认按请求的 Host 生成，反代/域名访问时配置 `PUBLIC_BASE_URL`。
+
+`/release/publish/macos` 同样要带凭证（`Authorization: Bearer ahr_xxxxxxxx`，或 `X-Upload-Token`）：管理台
+「发布管理 → 上传凭证」创建后把 token 写进 `.build-env` 的 `AIRHAND_RELEASE_TOKEN`，`scripts/build-macos.sh`
+会自动带上；没设 token 时脚本跳过上传并提示。凭证过期（401）、删掉（401）或类型不对（403）都会被拒绝。
 
 ## 验证
 

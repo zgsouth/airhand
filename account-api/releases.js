@@ -52,7 +52,7 @@ function sha256File(file) {
  * @param {import('express').Express} app
  * @param {{ db: import('better-sqlite3').Database, authMiddleware: Function }} deps
  */
-module.exports = function registerReleases(app, { db, authMiddleware }) {
+module.exports = function registerReleases(app, { db, authMiddleware, requireUploadToken }) {
   const dir = process.env.RELEASES_DIR || '/data/releases';
   fs.mkdirSync(dir, { recursive: true });
 
@@ -345,8 +345,9 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
   }
 
   // ---------- 局域网发布：macOS dmg（上传 + 立即发布） ----------
-  // build-macos.sh 打包完直接调它，不用登录（构建脚本里没有存密码），所以只认 TCP 对端地址：
-  // 只允许 192.168.* 的局域网请求；不看 X-Forwarded-For（请求头可以伪造）。
+  // build-macos.sh 打包完直接调它，不用登录（构建脚本里没有存密码），所以两道校验：
+  //   1. 只认 TCP 对端地址在 192.168.* 的局域网请求；不看 X-Forwarded-For（请求头可以伪造）；
+  //   2. 必须带上管理台「发布管理」里创建的上传凭证：Authorization: Bearer <凭证>（或 X-Upload-Token）。
   // 同一版本号重复上传会覆盖旧记录，方便没改版本号时反复构建重发。
   const isLan192 = (addr) => {
     const m = String(addr || '').match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/i);
@@ -364,6 +365,7 @@ module.exports = function registerReleases(app, { db, authMiddleware }) {
       }
       next();
     },
+    requireUploadToken('release'),
     upload.single('file'),
     (req, res) => receiveUpload(req, res, { forcedPlatform: 'macos', publish: true, overwrite: true, dmgOnly: true }),
   );

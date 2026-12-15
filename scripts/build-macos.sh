@@ -23,6 +23,8 @@
 #   AIRHAND_RELEASE_CHANNEL 发布通道：stable（默认）/ beta
 #   AIRHAND_RELEASE_NOTES   更新说明
 #   AIRHAND_RELEASE_MANDATORY 1 = 强制更新（默认 0）
+#   AIRHAND_RELEASE_TOKEN   上传凭证（管理台「发布管理 → 上传凭证」创建，带有效期）；
+#                           不设就跳过自动上传，仍可 --no-upload 显式跳过
 #
 # 也可以写进仓库根目录的 .build-env（不进 Git），内容形如：
 #   AIRHAND_SERVER=192.168.110.176:4433
@@ -30,10 +32,11 @@
 #   AIRHAND_ACCOUNT_API=http://192.168.110.176:8080
 #   AIRHAND_CERT_PASSWORD=证书密码
 #   AIRHAND_SIGN_IDENTITY=Airhand Dev
-#   # 自动发布（可选；AIRHAND_ACCOUNT_API 不设就跳过上传）：
+#   # 自动发布（可选；AIRHAND_ACCOUNT_API 和 AIRHAND_RELEASE_TOKEN 缺一个就跳过上传）：
 #   AIRHAND_RELEASE_CHANNEL=stable
 #   AIRHAND_RELEASE_NOTES=修复了...
 #   AIRHAND_RELEASE_MANDATORY=0
+#   AIRHAND_RELEASE_TOKEN=ahr_xxxxxxxx
 #
 # 签名证书：把导出的 .p12 放进 signing/（已被 .gitignore 忽略）。脚本第一次会导入登录钥匙串
 # 并设为信任，之后自动复用。证书有效期要长（自签名默认只有 365 天，创建时设成 3650 天）。
@@ -475,8 +478,11 @@ elif [ -z "$DMG" ]; then
   warn "没有 dmg，跳过发布 $VER"
 elif [ -z "${AIRHAND_ACCOUNT_API:-}" ]; then
   warn "没设 AIRHAND_ACCOUNT_API，跳过上传（要自动发布就在 .build-env 里配上账号服务地址）"
+elif [ -z "${AIRHAND_RELEASE_TOKEN:-}" ]; then
+  warn "没设 AIRHAND_RELEASE_TOKEN，跳过上传（到管理台「发布管理 → 上传凭证」创建一个带有效期的凭证，写进 .build-env；不想自动传就加 --no-upload）"
 else
   command -v curl >/dev/null 2>&1 || die "没装 curl，没法上传 dmg"
+  REL_TOKEN="$AIRHAND_RELEASE_TOKEN"
   REL_CHANNEL="${AIRHAND_RELEASE_CHANNEL:-stable}"
   REL_NOTES="${AIRHAND_RELEASE_NOTES:-}"
   REL_MANDATORY="${AIRHAND_RELEASE_MANDATORY:-0}"
@@ -494,6 +500,7 @@ else
   say "上传 $DMG_NAME（$(du -h "$DMG" | awk '{print $1}')）→ $AIRHAND_ACCOUNT_API/release/publish/macos"
   if ! HTTP_CODE="$(curl -sS -o "$RES" -w '%{http_code}' \
       -X POST "$AIRHAND_ACCOUNT_API/release/publish/macos" \
+      -H "Authorization: Bearer $REL_TOKEN" \
       -F "file=@$DMG;filename=$DMG_NAME;type=application/octet-stream" \
       -F "version=$VER" \
       -F "channel=$REL_CHANNEL" \
@@ -506,6 +513,9 @@ else
   fi
   if [ "$HTTP_CODE" != "200" ]; then
     warn "账号服务返回 HTTP $HTTP_CODE：$(cat "$RES")"
+    if [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
+      warn "401/403 一般是上传凭证无效或已过期（到管理台「发布管理 → 上传凭证」重新创建），或者当前不是 192.168.* 局域网"
+    fi
     rm -f "$RES" "$ERR"
     die "发布 $VER 失败"
   fi
@@ -547,8 +557,8 @@ else
 fi
 if [ -n "$PUBLISHED_URL" ]; then
   say "已上传发布：$PUBLISHED_URL"
-elif [ -n "${AIRHAND_ACCOUNT_API:-}" ]; then
+elif [ -n "${AIRHAND_ACCOUNT_API:-}" ] && [ -n "${AIRHAND_RELEASE_TOKEN:-}" ]; then
   say "发布：把 dmg 传到管理台 ${AIRHAND_ACCOUNT_API}/admin → 发布管理"
 else
-  say "发布：把 dmg 传到账号服务的 /admin → 发布管理（没设 AIRHAND_ACCOUNT_API，自己填地址）"
+  say "发布：把 dmg 传到管理台 /admin → 发布管理（自动上传需要 .build-env 里同时配 AIRHAND_ACCOUNT_API 和 AIRHAND_RELEASE_TOKEN）"
 fi
