@@ -25,6 +25,9 @@
 #   AIRHAND_RELEASE_MANDATORY 1 = 强制更新（默认 0）
 #   AIRHAND_RELEASE_TOKEN   上传凭证（管理台「发布管理 → 上传凭证」创建，带有效期）；
 #                           不设就跳过自动上传，仍可 --no-upload 显式跳过
+#   TEAM_ID                --ios 用：Apple 开发者团队 ID；设了会用 Xcode 自动签名导出可直接安装的 ipa，
+#                          不设则生成只做 ad-hoc 签名的 ipa（需自行重签名安装）
+#   EXPORT_METHOD          --ios + TEAM_ID 用：development（默认）/ ad-hoc / app-store-connect / enterprise
 #
 # 也可以写进仓库根目录的 .build-env（不进 Git），内容形如：
 #   AIRHAND_SERVER=192.168.110.176:4433
@@ -205,6 +208,24 @@ esac
 
 say "node v$NODE_V，rustc ${RUSTC_V:-?}，$(cmake --version | head -1)"
 say "macOS $(sw_vers -productVersion 2>/dev/null || echo '?')"
+
+# iOS 额外检查：xcodegen（含 build-ipa.sh 约定的本地安装路径）、iOS SDK、Rust 目标
+if [ "$IOS" = 1 ]; then
+  if ! command -v xcodegen >/dev/null 2>&1; then
+    if [ -x "$HOME/airhand-ios-setup/xcodegen/bin/xcodegen" ]; then
+      PATH="$HOME/airhand-ios-setup/xcodegen/bin:$PATH"
+      export PATH
+    else
+      die "打 iOS 需要 XcodeGen：brew install xcodegen（或把发布包放到 $HOME/airhand-ios-setup/xcodegen/bin/xcodegen）"
+    fi
+  fi
+  if ! xcodebuild -showsdks 2>/dev/null | grep -q 'iphoneos'; then
+    die "当前 Xcode 找不到 iOS SDK（xcodebuild -showsdks 没有 iphoneos）：确认已切到完整 Xcode（sudo xcode-select -s /Applications/Xcode.app）且版本够新"
+  fi
+  if command -v rustup >/dev/null 2>&1 && ! rustup target list --installed 2>/dev/null | grep -qx 'aarch64-apple-ios'; then
+    die "Rust 缺少 iOS 编译目标：rustup target add aarch64-apple-ios"
+  fi
+fi
 
 if [ "$(uname -m)" != "arm64" ]; then
   warn "这台是 $(uname -m)，编出来的是 Intel 包。要 Apple Silicon 原生包得在 arm64 的 Mac 上打"
@@ -460,12 +481,20 @@ fi
 
 if [ "$IOS" = 1 ]; then
   step "编译 iOS"
-  command -v xcodegen >/dev/null 2>&1 || die "没装 XcodeGen（brew install xcodegen）"
+  # 清掉旧产物，避免这次编译失败却把上次的 ipa 当成本次结果
+  rm -f ios/build/Airhand.ipa
+  rm -rf ios/build/export
   AIRHAND_ACCOUNT_API="${AIRHAND_ACCOUNT_API:-}" AIRHAND_ACCOUNT_USER="${AIRHAND_ACCOUNT_USER:-}" \
+    TEAM_ID="${TEAM_ID:-}" EXPORT_METHOD="${EXPORT_METHOD:-development}" \
     ios/scripts/build-ipa.sh
-  IPA="$(ls -t ios/build/Airhand.ipa 2>/dev/null | head -1 || true)"
-  [ -n "$IPA" ] || die "没找到 ipa"
-  say "${GRN}✓ ipa：$IPA${RST}"
+  # 不设 TEAM_ID：ios/build/Airhand.ipa；设了 TEAM_ID：ios/build/export/Airhand.ipa
+  IPA=""
+  for _p in ios/build/export/Airhand.ipa ios/build/Airhand.ipa; do
+    if [ -f "$_p" ]; then IPA="$_p"; break; fi
+  done
+  unset _p
+  [ -n "$IPA" ] || die "没找到 ipa（应在 ios/build/Airhand.ipa 或 ios/build/export/Airhand.ipa，看看上面的 xcodebuild 输出）"
+  say "${GRN}✓ ipa：$IPA${RST}（$(du -h "$IPA" | awk '{print $1}')）"
 fi
 
 # ---------- 发布到账号服务 ----------
@@ -550,6 +579,7 @@ abs_path() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$ROOT" "$1"
 say "打包路径（不自动安装）："
 say "  app：$(abs_path "$APP")"
 if [ -n "$DMG" ]; then say "  dmg：$(abs_path "$DMG")"; fi
+if [ -n "${IPA:-}" ]; then say "  ipa：$(abs_path "$IPA")"; fi
 if [ -z "$SIGN_LINE" ]; then
   say "临时签名：每次重编后要去 系统设置 → 隐私与安全性 → 屏幕录制 / 辅助功能 / 输入监控 重新授权"
 else

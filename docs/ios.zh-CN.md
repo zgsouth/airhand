@@ -112,6 +112,15 @@ TEAM_ID=<团队 ID> EXPORT_METHOD=development AIRHAND_SERVER=... AIRHAND_SERVER_
 # EXPORT_METHOD 还可以是 ad-hoc（登记过的设备）、app-store-connect（TestFlight / App Store）、enterprise
 ```
 
+在仓库根目录也可以用 macOS 一条龙脚本顺带打 iOS（会先打 dmg，再打 ipa；`.build-env` 里的变量同样生效）：
+
+```bash
+./scripts/build-macos.sh --ios
+# 需要正式签名就在 .build-env 里加 TEAM_ID=团队ID、EXPORT_METHOD=development
+```
+
+`--ios` 的产物位置：未设 `TEAM_ID` 时是 `ios/build/Airhand.ipa`（ad-hoc 签名），设了 `TEAM_ID` 时是 `ios/build/export/Airhand.ipa`（正式签名）。
+
 在 Xcode 里开发：`xcodegen generate` 之后打开 `ios/Airhand.xcodeproj`。构建阶段会调用 `scripts/build-rust.sh` 按当前的 SDK 编译包含原生终端模拟器的 Rust 核心（`ios/native`，静态库在 `ios/build/rust/<平台>/`）。
 
 ### 安装
