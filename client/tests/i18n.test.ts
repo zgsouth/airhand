@@ -107,6 +107,21 @@ async function rustOpenEnumNames(file: string, enumName: string): Promise<string
   return [...body.matchAll(/^\s+[A-Z]\w* = \d+ => "(\w+)",/gm)].map((m) => m[1]);
 }
 
+test("直连诊断：Rust 上报的每种状态都有中文解释", async () => {
+  const states = await rustOpenEnumNames("../../crates/airhand-proto/src/session.rs", "PathState");
+  for (const state of ["punchFailed", "handshakeFailed", "relayFaster"]) assert.ok(states.includes(state));
+  const previous = getLang();
+  try {
+    setLang("zh");
+    for (const state of states) {
+      const key = `route.state.${state}` as MsgKey;
+      assert.notEqual(t(key), key);
+    }
+  } finally {
+    setLang(previous);
+  }
+});
+
 /** 系统操作（对方是手机时的快捷键菜单）：每一种都有词条（词条用 JSON 里的名字） */
 test("Rust 的 SystemAction 都有词条", async () => {
   const actions = await rustOpenEnumNames("../../crates/airhand-proto/src/session.rs", "SystemAction");

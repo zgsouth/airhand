@@ -193,6 +193,7 @@ class AirhandApp : Application() {
         val old = settings.value
         settings.update(f)
         val now = settings.value
+        if (old.hostViewOnly != now.hostViewOnly) HostService.setViewOnly(now.hostViewOnly)
         val trustReset = old.trustedFp.isNotEmpty() && now.trustedFp.isEmpty()
         if (old.server != now.server || old.fingerprint != now.fingerprint || old.deviceName != now.deviceName || trustReset) {
             endSession()

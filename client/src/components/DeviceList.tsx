@@ -7,23 +7,24 @@ import { getLang, useT } from "../lib/i18n";
 import { sessionStateText } from "../lib/messages";
 import { matchPreset, presetName, presetSettings } from "../lib/presets";
 import type { DesktopMode, RemoteSession } from "../lib/session";
-import { isDesktop, useSession, useStore } from "../lib/store";
+import { isDesktop, selectedRelay, useSession, useStore } from "../lib/store";
 import devicesIllustration from "./devices.svg";
 import { IconAppWindow, IconExtension, IconEye, IconHistory, IconMonitor, IconPencil, IconSearch, IconTerminal, IconTrash } from "./Icons";
 
 export function DeviceList() {
   const t = useT();
-  const devices = useStore((s) => s.devices);
+  const relay = useStore(selectedRelay);
+  const devices = useStore((s) => s.devices).filter((d) => d.server === relay.server);
   const saved = useStore((s) => s.devicesSaved);
   const sessions = useStore((s) => s.sessions);
-  const disabled = useStore((s) => s.draft.busy || s.server.state !== "connected");
+  const disabled = useStore((s) => s.draft.busy || s.savingServers) || relay.status.state !== "connected";
   const preset = useStore((s) => s.draft.preset);
   const mode = useStore((s) => s.draft.mode === "terminal" ? "desktop" : s.draft.mode);
   const codec = bestCodec(useStore((s) => s.decoders));
   const [query, setQuery] = useState("");
   const [removed, setRemoved] = useState<SavedDevice | null>(null);
   const search = useRef<HTMLInputElement>(null);
-  const open = new Map(sessions.filter(isDesktop).filter((s) => s.mode === mode).map((s) => [s.code, s]));
+  const open = new Map(sessions.filter(isDesktop).filter((s) => s.server === relay.server && s.mode === mode).map((s) => [s.code, s]));
   const shown = devices.filter((d) => matchDevice(d, query));
 
   useEffect(() => {
@@ -51,7 +52,7 @@ export function DeviceList() {
           </search>
         )}
       </header>
-      {removed && (
+      {removed?.server === relay.server && (
         <div className="undo-bar" role="status">
           <span className="ellipsis">{t("devices.removed", { name: deviceTitle(removed) })}</span>
           <button className="text-btn" onClick={() => {
@@ -63,12 +64,12 @@ export function DeviceList() {
       {shown.length > 0 ? (
         <ul className="device-grid" role="list">
           {shown.map((d) => (
-            <DeviceItem key={d.code} device={d} session={mode === "application" ? undefined : open.get(d.code)} disabled={disabled}
+            <DeviceItem key={`${d.server}/${d.code}`} device={d} session={mode === "application" ? undefined : open.get(d.code)} disabled={disabled}
               mode={mode}
               onOpen={() => void openSession(d.code, d.quality ?? presetSettings(preset, codec), { mode })}
               onApp={() => void openSession(d.code, d.quality ?? presetSettings(preset, codec), { mode: "application" })}
               onForget={() => {
-                forgetDevice(d.code);
+                forgetDevice(d);
                 setRemoved(d);
               }} />
           ))}
@@ -138,7 +139,7 @@ function DeviceItem({ device, session, disabled, mode, onOpen, onApp, onForget }
               }
             }}
             onBlur={(e) => {
-              if (e.currentTarget.value !== title) renameDevice(device.code, e.currentTarget.value);
+              if (e.currentTarget.value !== title) renameDevice(device, e.currentTarget.value);
               setEditing(false);
             }} />
           {meta}

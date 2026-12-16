@@ -20,6 +20,7 @@ import {
   type ResumeToken,
   type SavedDevice,
   type SessionEvent,
+  type SessionTarget,
   type TermError,
 } from "./api";
 import { ConnectionAttempt } from "./connection-attempt";
@@ -28,6 +29,7 @@ import { t } from "./i18n";
 import { OS } from "./platform";
 import { getPref, setPref } from "./prefs";
 import type { SessionState } from "./session";
+import { store } from "./store";
 
 /** 连不上服务器时多久试一次（连上时马上试，见 serverConnected） */
 const NO_SERVER_RETRY_MS = 5_000;
@@ -133,6 +135,8 @@ export class TerminalSession {
   readonly kind = "terminal" as const;
   readonly id = `t${nextId++}`;
   readonly code: string;
+  readonly server: string;
+  private readonly link: SessionTarget["link"];
   state: SessionState = "connecting";
   closedReason: Problem | null = null;
   sid: number | null = null;
@@ -189,7 +193,9 @@ export class TerminalSession {
   private ackTimer: number | undefined;
   private openTimer: number | undefined;
 
-  constructor(code: string, saved?: Pick<SavedDevice, "resume" | "name" | "os" | "hostKey">, pairing?: string | null) {
+  constructor(target: SessionTarget, code: string, saved?: Pick<SavedDevice, "resume" | "name" | "os" | "hostKey">, pairing?: string | null) {
+    this.server = target.server;
+    this.link = target.link;
     this.code = code;
     this.codeNum = Number(code.replace(/\D/g, ""));
     if (saved) {
@@ -247,7 +253,7 @@ export class TerminalSession {
     this.attemptAt = performance.now();
     let info;
     try {
-      info = await api.connect(
+      info = await this.link.connect(
         this.code,
         {
           resume: this.resume,
@@ -257,6 +263,7 @@ export class TerminalSession {
           settings: { fps: 30, bitrateKbps: 4000, maxShort: 1080, adaptive: true, codec: "h264" },
           audio: false,
           terminal: true,
+          route: store.get().route,
         },
         null,
         onEvent,
@@ -320,7 +327,7 @@ export class TerminalSession {
       await this.connect();
     } catch (e) {
       const p = toProblem(e);
-      if (p.kind !== "hostOffline" || this.disposed) throw e;
+      if (this.disposed || (p.kind !== "hostOffline" && !NO_SERVER.has(p.kind))) throw e;
       this.scheduleRetry(p);
     }
   }
@@ -685,7 +692,7 @@ export class TerminalSession {
   }
 
   private command(c: Command) {
-    void api.command(c).catch(() => {});
+    void this.link.command(c).catch(() => {});
   }
 }
 
