@@ -29,7 +29,7 @@ RUN npm config set registry "$NPM_REGISTRY" \
  && npm install --omit=dev --no-audit --no-fund \
  && npm cache clean --force
 
-COPY server.js releases.js apps.js upload-tokens.js admin.html ./
+COPY server.js releases.js apps.js upload-tokens.js notifications.js admin.html ./
 
 RUN mkdir -p /data /data/releases /data/apps
 

@@ -9,7 +9,7 @@
 #   ./scripts/build-macos.sh --no-pull    # 不拉代码，直接打包（改完代码想快速看效果）
 #   ./scripts/build-macos.sh --check      # 只体检环境（含签名证书 / iOS 工具链），不编译、不改钥匙串
 #   ./scripts/build-macos.sh --clean      # 先清掉 target 再打（换依赖、编译出怪问题时用；只影响桌面版）
-#   ./scripts/build-macos.sh --no-upload  # 打完不自动上传发布（默认会把 dmg 传到 AIRHAND_ACCOUNT_API）
+#   ./scripts/build-macos.sh --no-upload  # 打完不上传（默认把 dmg 传到发布管理，并同步到软件管理）
 #
 # 必须提供三个构建期变量（客户端的服务器地址是编译时烧进去的，不设就是空值）：
 #   AIRHAND_SERVER         192.168.110.176:4433        中转服务器，host:port
@@ -26,6 +26,14 @@
 #   AIRHAND_RELEASE_MANDATORY 1 = 强制更新（默认 0）
 #   AIRHAND_RELEASE_TOKEN   上传凭证（管理台「发布管理 → 上传凭证」创建，带有效期）；
 #                           不设就跳过自动上传，仍可 --no-upload 显式跳过
+#   AIRHAND_APPS_TOKEN      软件上传凭证（管理台「软件管理 → 上传凭证」创建，aha_ 开头）；
+#                           不设只跳过软件管理同步，不影响发布管理上传
+#   AIRHAND_APPS_NAME       软件管理里的名称，默认 Airhand
+#   AIRHAND_APPS_SLUG       下载页 slug，默认 airhand
+#   AIRHAND_APPS_SUMMARY    一句话简介，默认「高性能、低延迟的远程桌面（macOS 版）」
+#   AIRHAND_APPS_HOMEPAGE   官网/源码地址，默认 https://github.com/zgsouth/airhand
+#   AIRHAND_APPS_DESCRIPTION_FILE  详细介绍 Markdown，默认 docs/software/airhand.zh-CN.md
+#   AIRHAND_APPS_NOTES      版本说明，默认沿用 AIRHAND_RELEASE_NOTES
 #   TEAM_ID                --ios / --all 用：Apple 开发者团队 ID；设了会用 Xcode 自动签名导出可直接安装的 ipa，
 #                          不设则生成只做 ad-hoc 签名的 ipa（需自行重签名安装）
 #   EXPORT_METHOD          --ios / --all + TEAM_ID 用：development（默认）/ ad-hoc / app-store-connect / enterprise
@@ -41,6 +49,8 @@
 #   AIRHAND_RELEASE_NOTES=修复了...
 #   AIRHAND_RELEASE_MANDATORY=0
 #   AIRHAND_RELEASE_TOKEN=ahr_xxxxxxxx
+#   # 软件管理同步（可选；缺 AIRHAND_APPS_TOKEN 就跳过）：
+#   AIRHAND_APPS_TOKEN=aha_xxxxxxxx
 #
 # 签名证书：把导出的 .p12 放进 signing/（已被 .gitignore 忽略）。脚本第一次会导入登录钥匙串
 # 并设为信任，之后自动复用。证书有效期要长（自签名默认只有 365 天，创建时设成 3650 天）。
@@ -514,7 +524,7 @@ if [ "$IOS" = 1 ]; then
   say "${GRN}✓ ipa：$IPA${RST}（$(du -h "$IPA" | awk '{print $1}')）"
 fi
 
-# ---------- 发布到账号服务（只发布 macOS dmg） ----------
+# ---------- 发布到账号服务（发布管理 + 软件管理） ----------
 step "发布 macOS 版本"
 VER="$(node -e "console.log(require('./client/src-tauri/tauri.conf.json').version)")"
 PUBLISHED_URL=""
@@ -595,6 +605,92 @@ else
   say "${GRN}✓ 已发布 macOS $VER 并设为可更新${RST}"
 fi
 
+step "同步到软件管理"
+APP_PAGE_URL=""
+APP_DOWNLOAD_URL=""
+if [ "$MACOS" = 0 ]; then
+  say "只打 iOS，跳过软件管理同步"
+elif [ "$UPLOAD" = 0 ]; then
+  say "跳过上传（--no-upload）"
+elif [ -z "$DMG" ]; then
+  warn "没有 dmg，跳过同步到软件管理"
+elif [ -z "${AIRHAND_ACCOUNT_API:-}" ]; then
+  warn "没设 AIRHAND_ACCOUNT_API，跳过软件管理同步"
+elif [ -z "${AIRHAND_APPS_TOKEN:-}" ]; then
+  warn "没设 AIRHAND_APPS_TOKEN，跳过软件管理同步（到管理台「软件管理 → 上传凭证」创建一个 aha_ 凭证，写进 .build-env；不想自动传就加 --no-upload）"
+  if [ -f "$ROOT/.build-env" ] && grep -Eq '^[[:space:]]*#[[:space:]]*AIRHAND_APPS_TOKEN=' "$ROOT/.build-env"; then
+    warn ".build-env 里的 AIRHAND_APPS_TOKEN 那行被 # 注释掉了，去掉行首的 # 才会生效"
+  fi
+else
+  command -v curl >/dev/null 2>&1 || die "没装 curl，没法上传 dmg 到软件管理"
+  APPS_TOKEN="$(printf '%s' "$AIRHAND_APPS_TOKEN" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+  [ -n "$APPS_TOKEN" ] || die "AIRHAND_APPS_TOKEN 是空的（到管理台「软件管理 → 上传凭证」创建一个）"
+  case "$APPS_TOKEN" in
+    aha_*) ;;
+    *) warn "AIRHAND_APPS_TOKEN 不是 aha_ 开头（软件上传凭证应以 aha_ 开头，ahr_ 是发布凭证，不能混用）" ;;
+  esac
+
+  APP_NAME="${AIRHAND_APPS_NAME:-Airhand}"
+  APP_SLUG="${AIRHAND_APPS_SLUG:-airhand}"
+  APP_SUMMARY="${AIRHAND_APPS_SUMMARY:-高性能、低延迟的远程桌面（macOS 版）}"
+  APP_HOMEPAGE="${AIRHAND_APPS_HOMEPAGE:-https://github.com/zgsouth/airhand}"
+  APP_NOTES="${AIRHAND_APPS_NOTES:-${AIRHAND_RELEASE_NOTES:-Airhand $VER macOS 安装包。}}"
+  APP_DESC_FILE="${AIRHAND_APPS_DESCRIPTION_FILE:-docs/software/airhand.zh-CN.md}"
+  if [ -f "$APP_DESC_FILE" ]; then
+    APP_DESCRIPTION="$(cat "$APP_DESC_FILE")"
+  else
+    warn "没找到 $APP_DESC_FILE，软件介绍改用一句话简介"
+    APP_DESCRIPTION="$APP_SUMMARY"
+  fi
+
+  DMG_NAME="$(basename "$DMG")"
+  RES="$(mktemp)"; ERR="$(mktemp)"
+  say "上传 $DMG_NAME（$(du -h "$DMG" | awk '{print $1}')）→ $AIRHAND_ACCOUNT_API/apps/upload"
+  if ! HTTP_CODE="$(curl -sS -o "$RES" -w '%{http_code}' \
+      -X POST "$AIRHAND_ACCOUNT_API/apps/upload" \
+      -H "Authorization: Bearer $APPS_TOKEN" \
+      -F "file=@$DMG;filename=$DMG_NAME;type=application/octet-stream" \
+      --form-string "name=$APP_NAME" \
+      --form-string "slug=$APP_SLUG" \
+      --form-string "version=$VER" \
+      --form-string "summary=$APP_SUMMARY" \
+      --form-string "description=$APP_DESCRIPTION" \
+      --form-string "homepage=$APP_HOMEPAGE" \
+      --form-string "notes=$APP_NOTES" \
+      2>"$ERR")"; then
+    cat "$ERR" >&2
+    rm -f "$RES" "$ERR"
+    die "上传失败：连不上 $AIRHAND_ACCOUNT_API（接口只允许 192.168.* 局域网地址调用，确认网络和地址）"
+  fi
+  if [ "$HTTP_CODE" != "200" ]; then
+    warn "账号服务返回 HTTP $HTTP_CODE：$(cat "$RES")"
+    if [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
+      warn "401/403 一般是软件上传凭证无效或已过期（到管理台「软件管理 → 上传凭证」重新创建），或者当前不是 192.168.* 局域网"
+    fi
+    rm -f "$RES" "$ERR"
+    die "同步 Airhand $VER 到软件管理失败"
+  fi
+  if ! APP_OUT="$(node -e '
+    const fs = require("node:fs");
+    const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const latest = r.latest || {};
+    console.log(`software=${r.name || ""} (${r.slug || ""})  v${latest.version || ""}  sha256=${String(latest.sha256 || "").slice(0, 16)}…`);
+    console.log(`page=${r.page_url || ""}`);
+    console.log(`download=${r.download_url || ""}`);
+  ' "$RES")"; then
+    warn "上传成功但返回内容看不懂：$(cat "$RES")"
+    rm -f "$RES" "$ERR"
+    die "读取软件管理结果失败"
+  fi
+  APP_PAGE_URL="$(printf '%s\n' "$APP_OUT" | sed -n 's/^page=//p' | head -1)"
+  APP_DOWNLOAD_URL="$(printf '%s\n' "$APP_OUT" | sed -n 's/^download=//p' | head -1)"
+  say "  $(printf '%s\n' "$APP_OUT" | head -1)"
+  if [ -n "$APP_PAGE_URL" ]; then say "  软件页：$APP_PAGE_URL"; fi
+  if [ -n "$APP_DOWNLOAD_URL" ]; then say "  下载地址：$APP_DOWNLOAD_URL"; fi
+  rm -f "$RES" "$ERR"
+  say "${GRN}✓ 已同步 macOS $VER 到软件管理${RST}"
+fi
+
 # ---------- 收尾 ----------
 step "完成"
 VER="$(node -e "console.log(require('./client/src-tauri/tauri.conf.json').version)")"
@@ -622,5 +718,12 @@ if [ "$MACOS" = 1 ]; then
     say "发布：把 dmg 传到管理台 ${AIRHAND_ACCOUNT_API}/admin → 发布管理"
   else
     say "发布：把 dmg 传到管理台 /admin → 发布管理（自动上传需要 .build-env 里同时配 AIRHAND_ACCOUNT_API 和 AIRHAND_RELEASE_TOKEN）"
+  fi
+  if [ -n "$APP_PAGE_URL" ]; then
+    say "已同步软件管理：$APP_PAGE_URL"
+  elif [ -n "${AIRHAND_ACCOUNT_API:-}" ] && [ -n "${AIRHAND_APPS_TOKEN:-}" ]; then
+    say "软件管理：把 dmg 传到管理台 ${AIRHAND_ACCOUNT_API}/admin → 软件管理"
+  else
+    say "软件管理：把 dmg 传到管理台 /admin → 软件管理（自动同步需要 .build-env 里配 AIRHAND_APPS_TOKEN）"
   fi
 fi

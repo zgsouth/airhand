@@ -159,3 +159,21 @@ and a pairing code before it can be dialled.
 Keep this in mind when touching the code: the desktop registration loop runs inside the console web page, and on
 macOS / Linux closing the console destroys that window (and the loop with it) — you cannot count on registering
 after the host comes up, only while the console is alive.
+
+## Manual desktop notifications
+
+The account admin page can enqueue manual notifications for all desktop devices or a selected subset. Mobile
+devices are excluded server-side.
+
+- The admin page signs in with an `admin`-scoped token. Normal desktop sign-in returns a `client`-scoped token;
+  it can fetch and acknowledge notifications but receives HTTP 403 from notification dispatch endpoints.
+- `notifications` stores the content and expiry; `notification_deliveries` stores per-device delivered and
+  acknowledgement timestamps. Offline desktops receive the notification on a later poll until it expires.
+- The desktop Rust process reuses the saved `account.json` session and polls every 20 seconds. It keeps working
+  with the console closed and only the tray process running.
+- Fetching records the notification as delivered. Clicking the system notification only sends an
+  acknowledgement; it deliberately does not open the console window. Failed acknowledgements stay queued for
+  a later poll.
+
+This polling path is additive and does not change the remote-control protocol, device heartbeat, or tray-status
+logic.

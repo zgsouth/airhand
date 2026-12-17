@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // ---------- 配置 ----------
-const VERSION = '0.3.7';
+const VERSION = '0.3.9';
 const PORT = Number(process.env.PORT || 8080);
 const DB_PATH = process.env.DB_PATH || '/data/account.db';
 const AUTH_USERNAME = process.env.AUTH_USERNAME;
@@ -138,37 +138,49 @@ const collapsed = collapseDuplicates();
 if (collapsed > 0) console.log(`[device] 去重：删掉 ${collapsed} 条重复的设备记录`);
 
 // ---------- Token 签发与校验（永不过期） ----------
-function signToken() {
-  const payload = JSON.stringify({ username: AUTH_USERNAME, iat: Date.now() });
+function normalizeTokenScope(scope) {
+  return scope === 'admin' ? 'admin' : 'client';
+}
+
+function signToken(scope = 'client') {
+  const payload = JSON.stringify({ username: AUTH_USERNAME, iat: Date.now(), scope: normalizeTokenScope(scope) });
   const payloadB64 = Buffer.from(payload, 'utf8').toString('base64url');
   const hmac = crypto.createHmac('sha256', TOKEN_SECRET).update(payloadB64).digest('base64url');
   return `${payloadB64}.${hmac}`;
 }
 
 function verifyToken(token) {
-  if (typeof token !== 'string') return false;
+  if (typeof token !== 'string') return null;
   const parts = token.split('.');
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [payloadB64, hmac] = parts;
   const expected = crypto.createHmac('sha256', TOKEN_SECRET).update(payloadB64).digest('base64url');
   const a = Buffer.from(hmac);
   const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
-  if (!crypto.timingSafeEqual(a, b)) return false;
+  if (a.length !== b.length) return null;
+  if (!crypto.timingSafeEqual(a, b)) return null;
   try {
     const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
-    return payload.username === AUTH_USERNAME;
+    if (payload.username !== AUTH_USERNAME) return null;
+    return { username: payload.username, scope: normalizeTokenScope(payload.scope) };
   } catch {
-    return false;
+    return null;
   }
 }
 
 function authMiddleware(req, res, next) {
   const header = req.headers.authorization || '';
   const m = header.match(/^Bearer\s+(.+)$/);
-  if (!m || !verifyToken(m[1])) {
+  const auth = m ? verifyToken(m[1]) : null;
+  if (!auth) {
     return res.status(401).json({ error: 'unauthorized' });
   }
+  req.auth = auth;
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  if (req.auth?.scope !== 'admin') return res.status(403).json({ error: 'admin token required' });
   next();
 }
 
@@ -192,13 +204,13 @@ app.use(express.json({ limit: '8mb' }));
 
 // 登录：固定账号密码，成功返回永不过期 token
 app.post('/auth/login', (req, res) => {
-  const { username, password } = req.body || {};
+  const { username, password, scope } = req.body || {};
   if (username !== AUTH_USERNAME || password !== AUTH_PASSWORD) {
     console.log('[auth] login failed');
     return res.status(401).json({ error: 'invalid credentials' });
   }
   console.log('[auth] login ok');
-  res.json({ token: signToken() });
+  res.json({ token: signToken(scope) });
 });
 
 // 设备注册/更新：收到明文 pairing_code，加密后落库
@@ -308,7 +320,10 @@ require('./releases')(app, { db, authMiddleware, requireUploadToken });
 // 和 Airhand 的更新机制无关：管理台上传、生成下载页/直链，POST /apps/upload 给脚本一次传完所有信息。
 require('./apps')(app, { db, authMiddleware, requireUploadToken });
 
-// 管理台：一个静态页，登录后顶部切「设备管理 / 发布管理」，两套接口共用同一个 token
+// ---------- 手动通知（管理台下发，桌面端只接收/确认） ----------
+require('./notifications')(app, { db, authMiddleware, requireAdmin });
+
+// 管理台：一个静态页，登录后顶部切「设备管理 / 通知下发 / 发布管理 / 更新策略 / 软件管理」
 app.get('/admin', (req, res) => {
   // 页面会随版本变，别让浏览器缓存旧脚本
   res.setHeader('Cache-Control', 'no-store');

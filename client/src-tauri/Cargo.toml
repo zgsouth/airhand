@@ -23,6 +23,8 @@ airhand-proto = { path = "../../crates/airhand-proto" }
 # 与中转服务器的连接、控制端会话，控制台的 WebSocket 协议
 airhand-link = { path = "../../crates/airhand-link", features = ["console"] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
+# 管理台手动通知：Rust 常驻进程展示系统通知并接收点击回调
+notify-rust = { version = "=4.18.0", default-features = false, features = ["d"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "process", "fs"] }

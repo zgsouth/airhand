@@ -33,6 +33,7 @@ mod fullscreen;
 pub mod host;
 #[cfg(target_os = "macos")]
 mod login_item;
+mod notifications;
 mod pointer;
 mod popout;
 mod prefs;
@@ -1326,6 +1327,7 @@ pub fn run() {
             if dev_controller || show {
                 open_console(&handle);
             }
+            notifications::start();
             #[cfg(target_os = "macos")]
             {
                 // 只当控制端时用不到被控端的权限

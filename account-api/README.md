@@ -5,6 +5,8 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 - 服务端只存“设备元数据 + 加密后的配对码”，不参与 AirHand 的 QUIC 传输和端到端加密。
 - 配对码用 AES-256-GCM 静态加密落库，列表接口永远不返回配对码，只有 `/device/credential` 按需解密一次。
 - token 用 HMAC-SHA256 自签，无 `exp`，永不过期；换 `TOKEN_SECRET` 即可让所有旧 token 失效。
+  新签发的 token 带 `client` / `admin` 作用域：客户端登录默认得到 `client`，它仍然能读写设备接口，
+  但不能创建或查看手动通知；管理台登录会申请 `admin` 作用域。没有 `scope` 的老 token 按 `client` 处理。
 - **带 CORS 头**：客户端是 Tauri 窗口（`tauri://localhost`）或网页版，都是跨源请求。只用 Bearer token、
   不用 cookie，所以 `Access-Control-Allow-Origin: *` 是安全的。少了这几个头，浏览器会直接拦掉请求，
   表现是客户端报“网络错误”而服务端日志干干净净。
@@ -22,7 +24,7 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/auth/login` | 否 | `{username,password}` → `{token}` |
+| POST | `/auth/login` | 否 | `{username,password,scope?}` → `{token}`；`scope` 默认 `client`，管理台传 `admin` |
 | POST | `/device/register` | Bearer | `{device_uuid,device_name,control_code,pairing_code,os}`，按 uuid upsert，并按控制码删掉同码的其它 uuid（返回 `deduped` 条数）。`os` 是被控端平台（`windows` / `macos` / `linux`），只作提示，不校验 |
 | POST | `/device/heartbeat` | Bearer | `{device_uuid}`，更新 last_seen |
 | GET | `/device/list` | Bearer | 设备列表（uuid / 名字 / 控制码 / last_seen / remark / os），不含配对码、不含在线状态 |
@@ -34,7 +36,7 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | GET | `/release/check?platform=&channel=&current=` | 否 | 一次拿全：`{policy, force, release}`。policy = `auto_check / min_version`（只在启动时查，没有间隔） |
 | GET | `/release/:id/download` | 否 | 下载安装包，支持 Range（断点续传） |
 | POST | `/release/publish/macos` | 上传凭证（仅 `192.168.*` 来源） | 上传 macOS `.dmg` 并立即发布：请求头 `Authorization: Bearer <发布凭证>`，multipart `file`、`version`，可选 `channel`（默认 `stable`）、`notes`、`mandatory`。同一平台+通道+版本号已有记录时用新包覆盖（保留 id），供 `scripts/build-macos.sh` 自动发布 |
-| GET | `/admin` | 登录后 | 管理台网页：登录后顶部切「设备管理 / 发布管理 / 更新策略 / 软件管理」，`/` 会跳到它 |
+| GET | `/admin` | 登录后 | 管理台网页：登录后顶部切「设备管理 / 通知下发 / 发布管理 / 更新策略 / 软件管理」，`/` 会跳到它 |
 | GET | `/admin/policy` | Bearer | 各平台的更新策略 |
 | PUT | `/admin/policy/:platform` | Bearer | `{auto_check, min_version}` |
 | GET | `/admin/releases` | Bearer | 发布列表 |
@@ -54,6 +56,39 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | GET | `/admin/upload-tokens?scope=` | Bearer | 上传凭证列表；`scope` = `release`（macOS 发布）/ `apps`（软件上传） |
 | POST | `/admin/upload-tokens` | Bearer | 创建凭证：`{name?, scope, days?}`（默认 30 天，最长 3650 天）或 `{name?, scope, expires_at}`（毫秒时间戳），返回含明文 `token` |
 | DELETE | `/admin/upload-tokens/:id` | Bearer | 删除凭证，立即失效 |
+| GET | `/notification/pending?device_uuid=` | 客户端 Bearer | 取本机待展示的桌面通知；返回后服务端记为已送达，重复轮询不会重复返回 |
+| POST | `/notification/ack` | 客户端 Bearer | `{device_uuid,ids:[通知 ID]}`：用户点击系统通知后确认；重复调用幂等 |
+| GET | `/admin/notifications` | Admin Bearer | 最近 200 条通知及目标数 / 已送达数 / 已确认数 |
+| POST | `/admin/notifications` | Admin Bearer | `{title,body,device_uuids?,expires_in_seconds?}`；不传 `device_uuids` 表示全部桌面设备，移动端会被排除 |
+| DELETE | `/admin/notifications/:id` | Admin Bearer | 删除通知及其全部接收记录 |
+
+## 手动桌面通知
+
+管理台「通知下发」页可以给全部桌面设备或指定桌面设备创建通知。服务端用
+`notifications` / `notification_deliveries` 两张表保存内容和每台设备的待接收、已送达、已确认状态；
+离线设备会在过期前、下一次上线轮询时收到，默认 7 天过期。
+
+桌面客户端只要还登录着账号并常驻托盘（主窗口关闭也可以），就会每 20 秒向 account-api 拉取一次：
+
+- 只调用 `/notification/pending` 和 `/notification/ack`，客户端 token 调下发接口会返回 403；
+- 收到后显示系统通知；用户点击通知只回传 ack，不打开 Airhand 主窗口；
+- 确认请求失败会进入内存队列，随后续轮询重试；
+- 移动端不登记桌面通知，管理台也不能把它们选作目标。
+
+也可以直接 curl 下发。先用管理台登录拿到 `admin` 作用域的 token，再调用：
+
+```bash
+ADMIN_TOKEN=$(curl -s -X POST http://127.0.0.1:8080/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"myuser","password":"你的密码","scope":"admin"}' \
+  | sed 's/.*"token":"\([^"]*\)".*/\1/')
+
+# 发给全部桌面设备；加 "device_uuids":["uuid"] 可以只发指定设备
+curl -s -X POST http://127.0.0.1:8080/admin/notifications \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"系统维护提醒","body":"今晚 23:00 将短暂维护中转服务器。","expires_in_seconds":86400}'
+```
 
 ## 环境变量
 
@@ -77,7 +112,7 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 ```bash
 cd account-api
 ./build-image.sh                 # 用 package.json 里的版本
-./build-image.sh --bump 0.3.7    # 先把版本号改成 0.3.7（package.json / lock / server.js 三处）再构建
+./build-image.sh --bump 0.3.9    # 先把版本号改成 0.3.9（package.json / lock / server.js 三处）再构建
 ./build-image.sh --arch arm64    # 给 ARM NAS 打
 ```
 
@@ -94,9 +129,9 @@ cd account-api
 # --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
 # 老版本 Docker 的 docker load 会认为这是多架构索引而报错
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t account-api:0.3.7 --load .
+  -t account-api:0.3.9 --load .
 
-docker image inspect account-api:0.3.7 --format '{{.Architecture}}'   # 应为 amd64
+docker image inspect account-api:0.3.9 --format '{{.Architecture}}'   # 应为 amd64
 ```
 
 国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -114,12 +149,12 @@ Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来
 
 ```bash
 # Mac 上：先按上面构建，再导出 OCI 包
-docker save account-api:0.3.7 -o /tmp/oci.tar
+docker save account-api:0.3.9 -o /tmp/oci.tar
 
 # 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
 docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
   --override-arch amd64 --override-os linux \
-  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.7
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.9
 ```
 
 NAS 上：
@@ -135,7 +170,7 @@ docker load -i account-api-amd64.tar.gz
 
 ## NAS 部署
 
-镜像导入后 tag 就是 `account-api:0.3.7`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
+镜像导入后 tag 就是 `account-api:0.3.9`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
 
 ```bash
 cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET
@@ -191,6 +226,13 @@ curl -X POST http://192.168.110.176:8080/apps/upload \
 `/release/publish/macos` 同样要带凭证（`Authorization: Bearer ahr_xxxxxxxx`，或 `X-Upload-Token`）：管理台
 「发布管理 → 上传凭证」创建后把 token 写进 `.build-env` 的 `AIRHAND_RELEASE_TOKEN`，`scripts/build-macos.sh`
 会自动带上；没设 token 时脚本跳过上传并提示。凭证过期（401）、删掉（401）或类型不对（403）都会被拒绝。
+
+`scripts/build-macos.sh` 也会把同一个 dmg 同步到软件管理：在「软件管理 → 上传凭证」创建一个 `aha_` 凭证，
+写进 `.build-env` 的 `AIRHAND_APPS_TOKEN`。名称、slug、简介和详细介绍默认分别是 `Airhand`、`airhand`、
+「高性能、低延迟的远程桌面（macOS 版）」和 `docs/software/airhand.zh-CN.md`，可用
+`AIRHAND_APPS_NAME` / `AIRHAND_APPS_SLUG` / `AIRHAND_APPS_SUMMARY` / `AIRHAND_APPS_HOMEPAGE` /
+`AIRHAND_APPS_DESCRIPTION_FILE` / `AIRHAND_APPS_NOTES` 覆盖。
+没设软件凭证时只跳过软件管理同步，不影响发布管理上传。
 
 ## 验证
 
