@@ -77,6 +77,7 @@ struct AppSettings: Codable, Equatable {
     var avSync: Bool = false
     var navKeys: Bool = true
     var localCursor: Bool = true
+    var doubleTapKeyboard: Bool = false
     var tipsShown: Bool = false
     /// 远程终端的字号（终端页面的 CSS 像素，8...28）：双指缩放、菜单里改，所有终端共用
     var terminalFont: Int = 13
@@ -105,6 +106,7 @@ struct AppSettings: Codable, Equatable {
         avSync = (try? c.decode(Bool.self, forKey: .avSync)) ?? d.avSync
         navKeys = (try? c.decode(Bool.self, forKey: .navKeys)) ?? d.navKeys
         localCursor = (try? c.decode(Bool.self, forKey: .localCursor)) ?? d.localCursor
+        doubleTapKeyboard = (try? c.decode(Bool.self, forKey: .doubleTapKeyboard)) ?? d.doubleTapKeyboard
         tipsShown = (try? c.decode(Bool.self, forKey: .tipsShown)) ?? d.tipsShown
         terminalFont = (try? c.decode(Int.self, forKey: .terminalFont)).flatMap { (8...28).contains($0) ? $0 : nil } ?? d.terminalFont
         preferTerminal = (try? c.decode(Bool.self, forKey: .preferTerminal)) ?? d.preferTerminal

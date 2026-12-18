@@ -2,7 +2,7 @@
 
 <h1 align="center">Airhand</h1>
 
-<p align="center"><b>High-performance, low-latency remote desktop</b><br>QUIC transport · hardware encoding and decoding · up to 120 fps<br>Windows · macOS · Linux · Android · iOS · browser</p>
+<p align="center"><b>High-performance, low-latency remote desktop</b><br>QUIC transport · hardware encoding and decoding · up to 120 fps<br>Windows · macOS · Linux · Android · iOS</p>
 
 <p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
@@ -13,7 +13,7 @@ Airhand is a **high-performance, low-latency** remote desktop: the screen is enc
 The same program is both the **host** (the device being controlled) and the **controller** (the device you control it from). The two sides meet through a **relay server** that you deploy yourself. It's small, and Docker Compose deploys it with one command. Enter the other side's 6-digit **control code** to connect.
 
 > [!NOTE]
-> **Work in progress.** Build the relay, clients and web service from the same v10 revision; earlier builds cannot be mixed. Video uses one QUIC stream per frame. [Protocol versions](docs/development.md#protocol-versions)
+> **Work in progress.** Build the relay and clients from the same v10 revision; earlier builds cannot be mixed. Video uses one QUIC stream per frame. [Protocol versions](docs/development.md#protocol-versions)
 
 ## Performance
 
@@ -39,20 +39,21 @@ See [How it works → Video](docs/architecture.md#video) for details.
 - **[Wireless second display](docs/usage.md#wireless-second-display)** (Windows, macOS): drag windows onto a phone, tablet or another computer while continuing to use the main screen. This extends the desktop rather than mirroring it
 - **[Privacy mode](docs/usage.md#privacy-mode)** (Windows, macOS): hides the desktop locally and by default blocks the host keyboard and mouse until you disconnect, optionally locking the screen first. Windows 10 2004 and later default to a privacy screen that preserves your monitor layout and supports a custom image. Physical display isolation is also available
 - **Fixed control codes**: they survive restarts, upgrades and even server restarts until you change them yourself
-- **One window for both directions**: the home page keeps the connection form alongside this computer's control code, pairing code and active controllers; light and dark appearance (or follow the system). Browser-style tabs control several computers at once, plus a multi-screen overview to watch them all. Computers you've connected to are saved and reconnect with one click; if one is offline, it connects as soon as it comes back
+- **One window for both directions**: the home page keeps the connection form alongside this computer's control code, pairing code and active controllers. Sign in to the same account to list account devices and connect with one click; offline devices connect as soon as they come back. Pinning is stored on this computer and isn't synced with the account
 - **View only**: switch before or during a session to watch and listen without sending input or syncing the clipboard. Hosts can also enforce view-only access. [Details](docs/usage.md#controller)
 - **Remote app**: choose an open window on a Windows host and control it in its own local window from the desktop app, without streaming the desktop. [Details](docs/usage.md#remote-app)
 - **Remote terminal**: when you only want to run command-line programs such as `claude`, `codex` or `pi` on the other computer, open just a terminal there instead of the screen (Windows / macOS / Linux hosts, running as the signed-in user), from the desktop app or from a phone (Android / iOS): next to no bandwidth, and after a dropped connection you get the same terminal back with its programs still running. [Details](docs/usage.md#remote-terminal)
 - **Android**: control computers and phones from a phone as a trackpad or touchscreen, or share your own screen to get help (a device needs the pairing code shown on the phone the first time, and you're notified whenever one connects); watch on a TV with the remote
 - **iPhone / iPad**: the same remote control as on Android (trackpad / touch gestures, keyboard, mouse with pointer lock on iPad, game controls), or share the screen through the system screen broadcast (view only: iOS doesn't let apps be controlled)
 - **Audio**: the host's system audio plays on the controller (Opus + adaptive jitter buffer), with optional A/V sync for watching videos. The other way, the controller can send its microphone to meeting apps and voice typing on Windows, macOS 14.2+ and Linux (PipeWire) hosts, where it's the recording device **Airhand Microphone**: on Windows a virtual USB microphone plugged through [airhand-dock](https://github.com/sqlpxc/airhand-dock) and usbip-win2, like gamepads. [Details](docs/usage.md#microphone)
+- **USB video**: choose **Airhand Screen** in local OBS to capture the remote desktop, or forward your webcam to the host as **Airhand Camera**. Independent switches; no OBS plugin needed. [Details](docs/usage.md#usb-video)
 - **USB keyboard and mouse** (Windows): hosts with usbip-win2 use [airhand-dock](https://github.com/sqlpxc/airhand-dock) to plug in a virtual USB keyboard and mouse. Ordinary remote control still works without the driver. [Details](docs/usage.md#windows-installation)
 - **Gamepads**: gamepads on the controller (desktop, Android phones and TVs, iPhone / iPad) are plugged into Windows and Linux hosts as wired Xbox 360 controllers through [airhand-dock](https://github.com/sqlpxc/airhand-dock), so every game sees a real gamepad, and games make your gamepad vibrate. Game keys on phones can be an on-screen gamepad too. Windows hosts need the [usbip-win2](https://github.com/vadimgrn/usbip-win2) driver, which the Airhand installer includes and offers to install. [Details](docs/usage.md#gamepads)
 - **Handy tools**: two-way clipboard sync (text, images between desktop apps, plus files and folders sent when you paste), typing the clipboard as keystrokes, system shortcuts (Win, Alt+Tab, Ctrl+Shift+Esc…), multiple monitors (switch between them, show and control several at once, or give each its own window to put on your own screens in full screen), keyboard lock in fullscreen (also in a window on the Windows desktop app), quality presets
 - **Secure by default**: sessions are end-to-end encrypted, so the relay server can't see the screen or keystrokes; the first connection needs the pairing code shown on the other computer's Airhand home page (it never goes through the server), and its identity is recognized afterwards; TLS 1.3 with certificate pinning, brute-force protection for control codes; the host always sees who is connected and can disconnect them with one click
-- **Leaves nothing behind**: when the window is closed the host is just a tray icon and doesn't keep a WebView running; settings are in `config.toml` (the optional privacy image is stored separately), other runtime files are deleted on exit, and nothing is left after [uninstalling](docs/usage.md#uninstalling) (Windows has an uninstaller, where you choose whether the virtual display driver goes too; macOS has "Uninstall Airhand…" in Settings → About, Linux takes two commands)
-- **Automatic updates**: released builds check GitHub Releases for new versions, on the stable (default) or pre-release channel; computers download, verify and install them with one click (Windows, macOS, Linux), Android hands them to the system installer, iOS opens the download page. [Details](docs/usage.md#updates)
-- **English and Chinese**: follows the system language; notices from the other computer and the server also appear in **your** language
+- **Leaves nothing behind**: when the window is closed the host is just a tray icon and doesn't keep a WebView running; settings are in `config.toml` (the Home wallpaper and optional privacy image are stored separately), other runtime files are deleted on exit, and nothing is left after [uninstalling](docs/usage.md#uninstalling) (Windows has an uninstaller, where you choose whether the virtual display driver goes too; macOS has "Uninstall Airhand…" in Settings → About, Linux takes two commands)
+- **Self-hosted updates**: release manifests and installers are hosted on your own `account-api`, with server-side update policy and mandatory minimum versions. Downloads are verified with SHA-256; Windows and macOS install in one click and Android hands the APK to the system installer. [Details](docs/usage.md#updates)
+- **Simplified Chinese UI**: the console, tray menu and notices from the other computer use Simplified Chinese
 
 ## Platforms
 

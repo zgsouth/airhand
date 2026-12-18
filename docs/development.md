@@ -35,6 +35,10 @@ cargo test --lib plugs_one_keyboard_and_mouse -- --ignored --nocapture
 # as a 1 kHz tone; still plugged after it's turned off, unplugged when the session ends. AIRHAND_TEST_MIC_SERIAL=<new serial>
 # makes it a microphone this computer has never seen (Windows sets it up the first time)
 cargo test --lib mic_reaches_airhand_microphone -- --ignored --nocapture
+# Windows, usbip-win2 and FFmpeg: verify synthetic 1080p NV12 over local WebSocket → Airhand Screen → DirectShow
+cargo test --lib screen_camera_directshow -- --ignored --nocapture
+# With a local relay running as below, verify synthetic JPEG from controller → relay → host → Airhand Camera
+cargo test --lib e2e_camera -- --ignored --nocapture
 # a virtual Xbox 360 gamepad plugged and unplugged through airhand-dock (Windows: needs usbip-win2; Linux: root or access to /dev/uinput)
 cargo test --lib plugs_a_virtual_gamepad -- --ignored --nocapture
 # macOS 14.2+ / Linux with PipeWire and pactl: crash recovery, disconnect and uninstall during forwarding
@@ -187,7 +191,7 @@ ci: build all platforms when a tag is pushed
   | `client` | The desktop client in general (`client/`): UI, console, cross-platform host and controller code |
   | `server` | Relay server (`server/`) |
   | `proto`, `link`, `mobile` | `crates/airhand-proto`, `crates/airhand-link`, `crates/airhand-mobile` |
-  | `clipboard`, `privacy`, `audio`, `video`, `input`, `update` | Features across platforms: clipboard and file copying, privacy mode, sound and microphone, capture / encoding / display, keyboard / mouse / touch, auto-update |
+  | `clipboard`, `privacy`, `audio`, `video`, `input`, `update` | Features across platforms: clipboard and file copying, privacy mode, sound and microphone, capture / encoding / display, keyboard / mouse / touch, self-hosted updates |
   | `deps` | Dependency updates |
 
 - **Subject**: what changes for the user, not how; imperative, lowercase unless it starts with a name (`fix(windows): HDR capture …`), no trailing period
@@ -201,7 +205,7 @@ There are two version numbers (`crates/airhand-proto/src/lib.rs`). Each must mat
 - `SIGNAL_VERSION` (10): the client and relay each report one version in `ClientHello` / `ServerHello`. The relay does not process further requests if it differs.
 - `SESSION_VERSION` (1): the host and controller check it in the authenticated end-to-end handshake. The relay does not see it; a mismatch prevents admission.
 
-During v10 development the wire format can change without keeping paths for older clients. Build the relay, desktop, Android and web service from the same revision rather than mixing earlier v10 builds. See [Protocol evolution](architecture.md#protocol-evolution) for codec conventions.
+During v10 development the wire format can change without keeping paths for older clients. Build the relay, desktop and Android clients from the same revision rather than mixing earlier v10 builds. See [Protocol evolution](architecture.md#protocol-evolution) for codec conventions.
 
 Relay latency benchmark (local loopback over real QUIC, excluding media encode and decode):
 

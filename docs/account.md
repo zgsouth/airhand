@@ -49,7 +49,7 @@ several times (it collapses them by control code, but there is no reason to make
 
 Where the server address comes from, highest priority first:
 
-1. Typed on the sign-in page (saved in localStorage) — change the NAS IP without rebuilding
+1. Typed on the sign-in page (saved in Rust's `prefs.json`) — change the NAS IP without rebuilding
 2. `VITE_AIRHAND_ACCOUNT_API` baked in at build time (the `AIRHAND_ACCOUNT_API` secret in
    `.github/workflows/build-airhand.yml`)
 3. Neither: the sign-in page expands the address field and makes you fill it in

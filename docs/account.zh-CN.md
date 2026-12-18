@@ -48,7 +48,7 @@ Airhand 原本是**控制码驱动**的：被控端连上中转服务器后拿�
 
 服务器地址的来源，优先级从高到低：
 
-1. 登录页里手填的（存 localStorage）——内网换了 IP 不用重新打包
+1. 登录页里手填的（存 Rust 的 `prefs.json`）——内网换了 IP 不用重新打包
 2. 构建时注入的 `VITE_AIRHAND_ACCOUNT_API`（见 `.github/workflows/build-airhand.yml` 的 `AIRHAND_ACCOUNT_API` secret）
 3. 都没有：登录页会把地址栏摊开，逼你填一个
 

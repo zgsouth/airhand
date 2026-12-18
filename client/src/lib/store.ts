@@ -1,5 +1,5 @@
 // 全局状态：标签（主页 / 多屏总览 / 会话）、设置页、我的设备、本机（被控端）、服务器状态等。
-// "我的设备"和桌面版的软件光标开关保存在 config.toml 里；画面增强、本地光标、滚屏方式、悬浮条位置、路由偏好是这台电脑自己显示的偏好，
+// "我的设备"、软件光标和播放远程声音偏好保存在 config.toml 里；画面增强、本地光标、滚屏方式、悬浮条位置、路由偏好是这台电脑自己显示的偏好，
 // 和对方无关，存在 Rust 的 prefs.json 里（见 prefs.ts）；其余只在控制台打开期间有效。
 import { useCallback, useSyncExternalStore } from "react";
 import { api } from "./api";
@@ -130,6 +130,7 @@ interface State {
   devices: SavedDevice[];
   /** 我的设备能不能保存（config.toml） */
   devicesSaved: boolean;
+  devicesSaveFailed: boolean;
   confirm: Confirm;
   /** 账号服务（见 lib/account.ts）：登录状态和同账号的设备 */
   account: AccountState;
@@ -145,6 +146,9 @@ interface State {
   toolbarEdge: ToolbarEdge;
   /** 发起会话和重连时读取；修改设置不会打断当前连接。 */
   route: RoutePolicy;
+  /** 只在新建会话时读取，断线重连沿用会话内的选择。 */
+  playRemoteSound: boolean;
+  soundSaveFailed: boolean;
   /** 画面增强（所有会话通用，见 enhance.ts） */
   enhance: EnhanceLevel;
   /**
@@ -162,6 +166,7 @@ const MAX_RECENT = 8;
 const ENHANCE_KEY = "airhand.enhance";
 const LOCAL_CURSOR_KEY = "airhand.localCursor";
 const SOFTWARE_CURSOR_KEY = "airhand.softwareCursor";
+const PLAY_REMOTE_SOUND_KEY = "airhand.playRemoteSound";
 const SCROLL_STYLE_KEY = "airhand.scrollStyle";
 const TOOLBAR_EDGE_KEY = "airhand.toolbarEdge";
 const ROUTE_KEY = "airhand.route";
@@ -188,9 +193,18 @@ export function loadLocalCursor(): boolean {
   return getPref(LOCAL_CURSOR_KEY) !== "0";
 }
 
-/** 窗口是临时的，软件的偏好由 Rust 存进 config.toml，建窗时注入（见 src-tauri/src/lib.rs）。 */
+/** 桌面版 WebView 是临时的，这些偏好由 Rust 在配置里保存并注入。 */
+const injected = globalThis as { __AIRHAND_SOFTWARE_CURSOR__?: boolean; __AIRHAND_PLAY_REMOTE_SOUND__?: boolean };
 function loadSoftwareCursor(): boolean {
-  return (globalThis as { __AIRHAND_SOFTWARE_CURSOR__?: boolean }).__AIRHAND_SOFTWARE_CURSOR__ === true;
+  return typeof injected.__AIRHAND_SOFTWARE_CURSOR__ === "boolean"
+    ? injected.__AIRHAND_SOFTWARE_CURSOR__
+    : getPref(SOFTWARE_CURSOR_KEY) === "1";
+}
+
+function loadPlayRemoteSound(): boolean {
+  return typeof injected.__AIRHAND_PLAY_REMOTE_SOUND__ === "boolean"
+    ? injected.__AIRHAND_PLAY_REMOTE_SOUND__
+    : getPref(PLAY_REMOTE_SOUND_KEY) !== "0";
 }
 
 /** 滚屏方式的设置（读不到就是自动滚动） */
@@ -202,6 +216,7 @@ export function loadScrollStyle(): ScrollStyle {
 /** 记下这台电脑的显示偏好（存 Rust，见 prefs.ts） */
 function saveLocal(key: string, value: string) {
   setPref(key, value);
+  return true;
 }
 
 export const emptyDraft = (): Draft => ({
@@ -227,6 +242,7 @@ let state: State = {
   devices: [],
   account: initialAccount(),
   devicesSaved: false,
+  devicesSaveFailed: false,
   confirm: null,
   servers: [{ ...idleRelay({ server: "", name: "", fingerprint: "" }), link: api }],
   selectedServer: "",
@@ -237,6 +253,8 @@ let state: State = {
   immersive: false,
   toolbarEdge: loadToolbarEdge(),
   route: loadRoute(),
+  playRemoteSound: loadPlayRemoteSound(),
+  soundSaveFailed: false,
   enhance: loadEnhance(),
   localCursor: loadLocalCursor(),
   softwareCursor: loadSoftwareCursor(),
@@ -387,6 +405,14 @@ export const store = {
     saveLocal(ROUTE_KEY, route);
     set({ route });
   },
+  setPlayRemoteSound: async (playRemoteSound: boolean) => {
+    if (playRemoteSound === state.playRemoteSound) return;
+    set({ playRemoteSound, soundSaveFailed: false });
+    const soundSaveFailed = api.savePlayRemoteSound
+      ? await api.savePlayRemoteSound(playRemoteSound).then(() => false, () => true)
+      : !saveLocal(PLAY_REMOTE_SOUND_KEY, playRemoteSound ? "1" : "0");
+    if (state.playRemoteSound === playRemoteSound && state.soundSaveFailed !== soundSaveFailed) set({ soundSaveFailed });
+  },
   setToolbarEdge: (toolbarEdge: ToolbarEdge) => {
     if (toolbarEdge === state.toolbarEdge) return;
     saveLocal(TOOLBAR_EDGE_KEY, toolbarEdge);
@@ -503,6 +529,9 @@ export const store = {
   setPinned: (pinned: string[]) => set({ account: { ...state.account, pinned } }),
   /** 退出登录：回到登录卡片（本机的"我的设备"不动） */
   signedOut: () => set({ account: initialAccount() }),
+  setDevicesSaveFailed: (failed: boolean) => {
+    if (state.devicesSaveFailed !== failed) set({ devicesSaveFailed: failed });
+  },
 
   setConfirm: (confirm: Confirm) => set({ confirm }),
 };

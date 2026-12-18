@@ -34,6 +34,8 @@ cargo test --lib plugs_one_keyboard_and_mouse -- --ignored --nocapture
 # Windows：控制端的麦克风写进经 airhand-dock 插上的 USB 麦克风（要装好 usbip-win2），从它的录音设备录回 1 kHz 的声音；
 # 关掉之后还插着，会话结束了才拔掉。AIRHAND_TEST_MIC_SERIAL=<新的序列号> 当作这台电脑没见过的麦克风（Windows 要先装好它）
 cargo test --lib mic_reaches_airhand_microphone -- --ignored --nocapture
+# Windows + usbip-win2 + FFmpeg：1080p 合成帧经本机 WebSocket → Airhand Screen → DirectShow，逐字节检查
+cargo test --lib screen_camera_directshow -- --ignored --nocapture
 # 经 airhand-dock 插上、拔掉一个虚拟的 Xbox 360 手柄（Windows 要装好 usbip-win2；Linux 要 root 或者能用 /dev/uinput）
 cargo test --lib plugs_a_virtual_gamepad -- --ignored --nocapture
 # macOS 14.2+ / Linux（PipeWire、pactl）：检查强退后的清理、断开和转发期间卸载
@@ -76,6 +78,7 @@ cargo test --lib e2e_roundtrip -- --ignored --nocapture   # 视频帧流/ 编码
 cargo test --lib e2e_reconnect -- --ignored --nocapture   # 服务器重启后取回控制码、更换控制码
 cargo test --lib e2e_multi_display -- --ignored --nocapture  # 同时看两个显示器、再改回只看一个（只有一个显示器时跳过）
 cargo test --lib e2e_mic -- --ignored --nocapture         # 从录音设备录回 1 kHz。Mac 用系统 Swift 工具，Linux 用 pipewire-pulse 和 parec，Windows 要装好 usbip-win2
+cargo test --lib e2e_camera -- --ignored --nocapture      # Windows + usbip-win2 + FFmpeg：合成 JPEG 经控制端、中转、被控端，到 Airhand Camera 读回
 cargo test --lib e2e_terminal -- --ignored --nocapture    # 远程终端：关掉时被拒绝，打开后跑一条命令、退出
 ```
 
@@ -185,7 +188,7 @@ ci: build all platforms when a tag is pushed
   | `client` | 桌面客户端整体（`client/`）：界面、控制台、跨平台的被控端和控制端代码 |
   | `server` | 中转服务器（`server/`） |
   | `proto`、`link`、`mobile` | `crates/airhand-proto`、`crates/airhand-link`、`crates/airhand-mobile` |
-  | `clipboard`、`privacy`、`audio`、`video`、`input`、`update` | 跨平台的功能：剪贴板和复制文件、防窥模式、声音和麦克风、采集 / 编码 / 显示、键盘 / 鼠标 / 触控、自动更新 |
+  | `clipboard`、`privacy`、`audio`、`video`、`input`、`update` | 跨平台的功能：剪贴板和复制文件、防窥模式、声音和麦克风、采集 / 编码 / 显示、键盘 / 鼠标 / 触控、自建更新 |
   | `deps` | 依赖更新 |
 
 - **subject**：写用户能感觉到的变化，而不是怎么改的；用祈使句，除了以名称开头（`fix(windows): HDR capture …`）都用小写开头，结尾不加句号
@@ -199,7 +202,7 @@ ci: build all platforms when a tag is pushed
 - `SIGNAL_VERSION`（10）：客户端和中转交换 `ClientHello` / `ServerHello`，各报一个版本。不同就不处理后续请求。
 - `SESSION_VERSION`（1）：被控端和控制端在端到端握手里校验，中转不看。不匹配就不建立会话。
 
-v10 开发阶段可以调整线上格式，不保留旧客户端分支。测试或部署时，请从同一版源码更新中转、桌面、Android 和网页服务，不要混用早期 v10 构建。编解码约定见[协议的演进](architecture.zh-CN.md#协议的演进)。
+v10 开发阶段可以调整线上格式，不保留旧客户端分支。测试或部署时，请从同一版源码更新中转、桌面和 Android 客户端，不要混用早期 v10 构建。编解码约定见[协议的演进](architecture.zh-CN.md#协议的演进)。
 
 中转延迟基准（本机回环，真实 QUIC，不包含编解码）：
 

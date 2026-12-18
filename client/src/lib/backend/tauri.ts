@@ -1,7 +1,7 @@
 // 桌面版：控制台是 Tauri 窗口，控制端服务在同一个进程里（client/src-tauri）。
 //
 // 会话走 WebSocket（console.ts）：连的是本程序只监听 127.0.0.1 的服务，地址由 `console_url` 命令给出，
-// 带着随机令牌（见 src-tauri/src/console.rs）。窗口、语言、我的设备这些走 Tauri 命令和事件。
+// 带着随机令牌（见 src-tauri/src/console.rs）。窗口、账号、我的设备偏好这些走 Tauri 命令和事件。
 // 剪贴板由 Rust 同步这台电脑的。
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -22,6 +22,7 @@ import type {
 import { ConsoleLink } from "../console";
 import type { Lang } from "../i18n";
 import type { ThemePref } from "../theme";
+import { desktopWallpaper, wallpaperBytes, type Wallpaper } from "../wallpaper";
 
 /** 把异步注册的监听变成同步返回的取消函数 */
 function unlistenLater(p: Promise<UnlistenFn>): () => void {
@@ -77,6 +78,7 @@ function windowFrame(): WindowFrame {
 
 /** 弹出窗口（见 lib/popout.ts、src-tauri/src/popout.rs） */
 const popoutFrames: PopoutFrames = {
+  app: (label, action) => invoke<void>("popout_app", { label, action }),
   setFullscreen: (label, on) => invoke<void>("popout_set_fullscreen", { label, on }),
   isFullscreen: (label) => invoke<boolean>("popout_fullscreen", { label }),
   focus: (label) => invoke<void>("popout_focus", { label }),
@@ -134,15 +136,31 @@ class DesktopConsole extends ConsoleLink implements Backend {
   }
 
   setTheme(theme: ThemePref) {
-    return invoke<void>("set_theme", { theme });
+    return this.savePreference("set_theme", { theme });
+  }
+
+  async loadWallpaper() {
+    return desktopWallpaper(await invoke<ArrayBuffer>("wallpaper_load"));
+  }
+
+  async saveWallpaper(value: Wallpaper) {
+    await invoke<void>("wallpaper_save", await wallpaperBytes(value));
   }
 
   // 快速连续切换时，不能让前一次的异步写入覆盖最后的选择。
-  private cursorSave = Promise.resolve();
-  saveSoftwareCursor(on: boolean) {
-    const save = this.cursorSave.then(() => invoke<void>("set_software_cursor", { on }));
-    this.cursorSave = save.catch(() => {});
+  private preferenceSave = Promise.resolve();
+  private savePreference(command: string, args: { on: boolean } | { theme: ThemePref }) {
+    const save = this.preferenceSave.then(() => invoke<void>(command, args));
+    this.preferenceSave = save.catch(() => {});
     return save;
+  }
+
+  saveSoftwareCursor(on: boolean) {
+    return this.savePreference("set_software_cursor", { on });
+  }
+
+  savePlayRemoteSound(on: boolean) {
+    return this.savePreference("set_play_remote_sound", { on });
   }
 
   onLangChanged(cb: (lang: Lang) => void) {

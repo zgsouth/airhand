@@ -15,9 +15,7 @@ On a TV, the phone entry point also switches to the TV interface.
 
 - The home page is a **6-digit control code field**; it connects as soon as 6 digits are in ("Paste code" also finds a code inside text like "code: 123 456"). Connecting happens right there (a spinner on the button) and the remote screen opens once connected; a wrong code, an offline device, too many attempts and so on are explained right under the field
 - **Pairing code**: the first time you connect to a computer or a phone it asks for the 6-digit pairing code shown there (a computer's Airhand home page, a phone's Share screen tab; a dialog pops up, on TVs the keypad switches to the pairing code). Once paired, it remembers this phone. If a device's identity changed since the last connection (reinstalled, or someone impersonating it), you need to enter its current pairing code to pair again. Sessions are end-to-end encrypted: the relay server can't see the screen or what you type
-- **My devices**: connected devices are saved automatically. Tap a row to use the mode selected above, shown in the subtitle. You can wait for an offline device or cancel at any time. Tap **⋮ More** for a one-time choice of Control, View only, Open terminal or Extend display, depending on the remote OS. This doesn't change the selected mode. You can also rename a device, copy its code or remove it (with undo).
-- **Device actions**: use **⋮ More** to **lock the screen, restart or shut down** a paired computer. Check its name and code before confirming. Restarting or shutting down can lose unsaved work. On an Android device sharing its screen with remote input enabled, you can **lock the screen** (Android 9+) or show the **power menu**, not restart or shut down directly. iPhones and iPads do not support device actions.
-  - Both devices need a version of Airhand that supports device actions. Requests don't open a desktop or terminal, wait for an offline device or retry after a disconnect. A receipt means the request was submitted; the OS can still block it, for example because of permissions or unsaved work. On a Mac, the first restart or shutdown request may ask for local permission to control System Events.
+- **Account devices**: after signing in to `account-api`, devices on the same account appear here. Tap a row to connect; the pairing code is fetched on demand. Swipe a device to pin it. Pins stay on this phone and aren't synced with the account. Remarks, deletion and cross-device management live in the account admin console.
 - A card at the top leads back to a session that's still running
 - **View only**: choose this before connecting, or toggle it in the session menu. Watch and listen, adjust quality or switch displays without sending input or syncing the clipboard. You can't resume control while the host allows viewing only.
 - **[Extend display](usage.md#wireless-second-display)**: use native pixels, scaled landscape or portrait presets, or a custom width and height. In the session menu, tap **To landscape / To portrait** or enable **Rotate the second display with this device**.
@@ -133,13 +131,12 @@ Remote input maps to the phone like this: touch points and the left mouse button
 
 ## Updates
 
-Like on computers, Airhand checks GitHub Releases ([sqlpxc/airhand](https://github.com/sqlpxc/airhand/releases)) for new versions. The options are in Settings → About (on TVs, at the bottom of Settings):
+Update manifests and APKs are hosted on your self-run `account-api`; Airhand no longer contacts GitHub Releases. You can check manually under Settings → About, and Airhand also checks once at startup when the server policy allows it. The TV settings page uses the same account service.
 
-- **Update channel**: **Stable** (the default) only updates to released versions; **Pre-release** also updates to versions being tested (`-rc.N`). Updates only go forward; switching back to stable doesn't downgrade
-- **Check automatically** (on by default): when Airhand opens, at most every 6 hours. When there's a new version, the phone's home screen says so once (tap Update to install it), and the TV shows it on the Settings button
-- **Installing**: tap "Update to vX.Y.Z" to download the APK, which is checked against the SHA-256 GitHub records and handed to the system installer. The system asks once (the first time it also asks you to allow Airhand to "install unknown apps"; from Android 12, it may stop asking once Airhand has updated itself). Installing closes Airhand, ending remote sessions and screen sharing; open it again afterwards
-- The new APK must be signed with the same key as the installed one (released APKs always are); a copy you built with another key can't be updated over, and you're told to uninstall first and install from the release page. Debug builds (package name ending in `.debug`) don't update themselves and just open the release page
-- Only released APKs check for updates; your own builds have no update options by default, see [Building → Updates](building.md#updates)
+- **Automatic and mandatory updates**: a normal release is offered once and can be deferred or ignored. When the version is below the server's **minimum supported version**, Airhand is blocked until you update or quit.
+- **Download and verification**: the APK downloads with progress and is checked against the SHA-256 supplied by the server. Incomplete or mismatched files aren't installed.
+- **Install**: the system installer opens after download; the first time, Android may ask you to allow Airhand to install unknown apps. Installing exits Airhand and ends active remote sessions and screen sharing.
+- A new APK must be signed with the same key as the installed one; packages built with another key can't replace it.
 
 ## TV
 
