@@ -24,12 +24,54 @@ const APP_PREFIX: &str = "popout-app-";
 /// 新窗口占它所在显示器可用区域的多少
 const SHARE: f64 = 0.8;
 
-/// 控制台窗口里的网页要开新窗口：只认界面开的弹出窗口（`about:blank#popout-…`），别的一律不开
+/// 只把 GitHub 链接交给系统浏览器，避免把任意网址从 WebView 传给系统。
+fn open_external(url: &str) {
+    if !url.starts_with("https://github.com/") {
+        return;
+    }
+    let url = url.to_owned();
+    std::thread::spawn(move || {
+        #[cfg(windows)]
+        {
+            use windows::core::{HSTRING, PCWSTR};
+            use windows::Win32::UI::Shell::ShellExecuteW;
+            use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+            let r = unsafe {
+                ShellExecuteW(
+                    None,
+                    windows::core::w!("open"),
+                    &HSTRING::from(&url),
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    SW_SHOWNORMAL,
+                )
+            };
+            if r.0 as usize <= 32 {
+                warn!("can't open {url} ({})", r.0 as usize);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Err(e) = std::process::Command::new("/usr/bin/open").arg(&url).spawn() {
+            warn!("can't open {url}: {e}");
+        }
+        #[cfg(target_os = "linux")]
+        if let Err(e) = std::process::Command::new("xdg-open").arg(&url).spawn() {
+            warn!("can't open {url}: {e}");
+        }
+    });
+}
+
+/// 只为 `about:blank#popout-…` 创建窗口。“关于”里的项目链接交给系统浏览器，其他地址一律拒绝。
 pub fn on_new_window(
     app: &AppHandle,
     url: Url,
     features: NewWindowFeatures,
 ) -> NewWindowResponse<tauri::Wry> {
+    if url.as_str() == "https://github.com/sqlpxc/airhand" {
+        open_external(url.as_str());
+        return NewWindowResponse::Deny;
+    }
     let Some(label) = label_of(&url) else {
         warn!(%url, "refusing to open a window");
         return NewWindowResponse::Deny;

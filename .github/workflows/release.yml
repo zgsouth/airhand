@@ -6,7 +6,7 @@
 # 版本号以 tag 为准：编译前用 .github/scripts/set-version.mjs 写进各端的清单文件（不提交）。
 # Android 的 versionCode 由版本号算出（0.4.0-rc.1 → 40001，0.4.0 → 40099，见 android/app/build.gradle.kts）。
 #
-# 这个 fork 没有自动更新：客户端不检查新版本，发布只提供安装包。
+# 本仓库发布安装包；客户端更新由自建 account-api 托管。
 #
 # 需要在仓库 Settings → Secrets and variables → Actions 里配置：
 #   Variables（必需）：AIRHAND_SERVER     中转服务器地址，如 relay.example.com:4433
@@ -55,7 +55,6 @@ concurrency:
 env:
   AIRHAND_SERVER: ${{ vars.AIRHAND_SERVER }}
   AIRHAND_SERVER_FP: ${{ vars.AIRHAND_SERVER_FP }}
-  # 自动更新从这个仓库的 Releases 取新版本（见文件开头）
   CARGO_TERM_COLOR: always
   # macOS / iOS 用的 Xcode（xcode-27 机器上装着的版本之一），和开发时用的一致
   XCODE_VERSION: "27.2"
@@ -144,7 +143,7 @@ jobs:
           if choco install nasm -y --no-progress; then
             echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
           else
-            echo "::warning::NASM is unavailable: OpenH264 is built without assembly"
+            echo "::warning::NASM is unavailable: OpenH264 and libaom are built without assembly"
           fi
 
       - name: Set version
@@ -496,7 +495,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # web 控制台（web/Dockerfile）已经从仓库里删掉：只构建中转服务器的镜像
+        # 只构建中转服务器的镜像
         image: [server]
         arch: [amd64, arm64]
         include:

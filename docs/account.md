@@ -2,8 +2,7 @@
 
 [← Back to README](../README.md) · [简体中文](account.zh-CN.md)
 
-Airhand has always been **control-code driven**: a host connects to the relay and gets a 6-digit code, a controller types
-that code to reach it, and "My devices" is just a local list in this computer's `config.toml` — another computer can't see it.
+Airhand has always been **control-code driven**: a host connects to the relay and gets a 6-digit code and a controller types that code to reach it. Upstream also kept a local "My devices" list; this fork replaces it on Home with the account device list while retaining per-device preferences in local `config.toml`.
 
 This build adds an **account layer** on top: sign in once and every registered device on the same account is listed; one click
 connects, with the pairing code fetched from the server on demand. Typing control codes still works exactly as before.
@@ -58,13 +57,11 @@ The format must be `http(s)://host:port` with no path.
 
 ### Account devices
 
-The new-connection tab grows an "Account devices" section above "My devices"
-(`client/src/components/AccountDevices.tsx`): devices and control codes. One click connects — the
+On Home, the device pane shows **Account devices** (`client/src/components/AccountPanel.tsx`): devices and control codes. One click connects — the
 pairing code is fetched at that moment (`GET /device/credential`) and never stored locally. If it can't be fetched (the
 pairing code was rotated, or the stored one is stale) Airhand falls back to its normal flow and asks you for the code.
 
-Offline devices are clickable too: the connection waits on the server and opens as soon as the device comes back, exactly
-like reconnecting from "My devices".
+Offline devices are clickable too: the connection waits on the server and opens as soon as the device comes back.
 
 ### Registering this computer
 
@@ -83,12 +80,12 @@ iOS is native SwiftUI and does not load the React console, so it has its own imp
 | File | What it does |
 |---|---|
 | `ios/Airhand/Core/Account.swift` | account-api client (`URLSession`) plus an `@Observable` `Account`: sign-in, token, device list, credential fetch, self-registration, 45 s sync |
-| `ios/Airhand/UI/AccountSection.swift` | the "Account" block on the home tab: a sign-in card, then the account device list above "My devices" |
+| `ios/Airhand/UI/AccountSection.swift` | the "Account" block on the home tab: a sign-in card, then the account device list |
 | `ios/Shared/SharedStore.swift` | `BuildDefaults.accountAPI` reads `AirhandAccountAPI` from Info.plist |
 | `ios/Airhand/Core/AppModel.swift`, `App.swift` | starts syncing when already signed in; refreshes on foreground, stops in background |
 
 Login state lives in `account.json` inside the App Group (server address, token, username, this device's uuid), separate
-from "My devices".
+from local per-device preferences.
 
 **Self-registration**: the control code comes from the live host when sharing, otherwise from the saved one
 (`SavedHostCode`), so a phone that isn't sharing still shows up for other devices — just as offline. The pairing code only
@@ -116,8 +113,6 @@ It's a wildcard rather than a fixed address because the account server address i
 page (so a LAN IP change doesn't need a rebuild) and the build can't know the host. The trade-off is that
 this window may request any http/https URL — fine for a self-hosted remote-control tool, but don't load
 third-party pages in it.
-
-The browser console is unaffected; `index.html` has no CSP meta tag.
 
 ## Three plain-HTTP gotchas
 

@@ -168,7 +168,7 @@ function TabStrip() {
           onMouseDown={keepFocus}
           onClick={() => store.setView("grid")}
         >
-          <IconGrid size={15} />
+          <IconGrid size={17} />
           <span className="tab-count">{sessions.filter(isDesktop).length}</span>
         </button>
       )}
@@ -178,7 +178,7 @@ function TabStrip() {
       ))}
       {sessions.length > 0 && (
         <button type="button" className="tab-add" title={newTip} aria-label={newTip} onMouseDown={keepFocus} onClick={store.goHome}>
-          <IconPlus size={21} />
+          <IconPlus size={18} />
         </button>
       )}
     </nav>
@@ -233,13 +233,13 @@ function SessionTab({
             <IconWarn size={14} className="tab-warn" />
           ) : terminal ? (
             // 终端标签：用终端的图标，和同一台电脑的桌面标签区分开
-            <IconTerminal size={15} className={`tab-term ${s.state}`} />
+            <IconTerminal size={18} className={`tab-term ${s.state}`} />
           ) : app ? (
-            <IconAppWindow size={16} className={`tab-term ${s.state}`} />
+            <IconAppWindow size={18} className={`tab-term ${s.state}`} />
           ) : s.extension ? (
-            <IconExtension size={16} className={`tab-term ${s.state}`} />
+            <IconExtension size={18} className={`tab-term ${s.state}`} />
           ) : s.viewOnly ? (
-            <IconEye size={16} className={`tab-term ${s.state}`} />
+            <IconEye size={18} className={`tab-term ${s.state}`} />
           ) : (
             <IconMonitor size={18} className={`tab-term ${s.state}`} />
           )}
@@ -256,7 +256,7 @@ function SessionTab({
         onMouseDown={keepFocus}
         onClick={() => closeTab(s.id)}
       >
-        <IconClose size={12} />
+        <IconClose size={14} />
       </button>
     </div>
   );

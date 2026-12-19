@@ -187,8 +187,8 @@ function requireAdmin(req, res, next) {
 // ---------- Express ----------
 const app = express();
 
-// CORS：客户端是 Tauri 窗口（macOS 上是 tauri://localhost，Windows 上是 http://tauri.localhost）
-// 或者网页版，都是跨源请求，没有这几个头浏览器会直接拦掉——表现是"网络错误"，服务端日志里什么都没有。
+// CORS：客户端是 Tauri 窗口（macOS 上是 tauri://localhost，Windows 上是 http://tauri.localhost），
+// 是跨源请求，没有这几个头 WebView 会直接拦掉——表现是"网络错误"，服务端日志里什么都没有。
 // 只用 token 鉴权、不用 cookie，所以放开 * 是安全的；要收窄就把它换成固定的来源。
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');

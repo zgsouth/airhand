@@ -123,7 +123,7 @@ impl LinkSettings {
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Cmd {
     /// 连接被控端（阻塞到有结果），回复 `SessionInfo`。`code` 加上 [`ConnectOptions`] 的字段：重连凭证、
-    /// 记下的对方公钥、配对码、开始时的画质和声音（和桌面版、网页版一样）
+    /// 记下的对方公钥、配对码、开始时的画质和声音（和桌面版一样）
     Connect {
         code: String,
         #[serde(flatten)]
@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn commands_parse() {
-        // 和桌面版、网页版共用的命令样例（crates/airhand-link/tests/protocol.json）
+        // 和桌面版共用的命令样例（crates/airhand-link/tests/protocol.json）
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("../../airhand-link/tests/protocol.json")).unwrap();
         for c in fixture["commands"].as_array().unwrap() {

@@ -88,7 +88,7 @@ export class ScreenOutput {
 
   private open(frame: VideoFrame) {
     const url = new URL(this.url);
-    // 绝不能把本机输出发到网页控制台或中转地址。
+    // 绝不能把本机输出发到控制台服务以外或中转地址。
     if (url.protocol !== "ws:" || url.hostname !== "127.0.0.1") throw new Error("not a local console");
     [this.width, this.height] = screenSize(frame.displayWidth, frame.displayHeight);
     url.search = `?screen=${this.width}x${this.height}`;

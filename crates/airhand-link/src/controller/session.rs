@@ -216,10 +216,16 @@ impl AckState {
     }
 }
 
-/// 会话的画面和事件交给谁：桌面版和网页版是控制台的 WebSocket（[`crate::console`]），Android 是 Kotlin 取的队列。
+/// 会话的画面和事件交给谁：桌面版是控制台的 WebSocket（[`crate::console`]），Android 是 Kotlin 取的队列。
 ///
-/// 返回 `Err` 表示界面已经不在了（窗口关了、浏览器断开了），会话随之结束。
+/// 返回 `Err` 表示界面已经不在了（窗口关了或控制台断开），会话随之结束。
 pub trait SessionUi: Send + Sync + 'static {
+    /// 本进程的播放器可以直接接收已校验、排好序的视频包（不得在这里等解码）。
+    /// 接收后由会话立即确认；未接管时原封不动地退回，仍走 `packet` 和界面的确认。
+    fn native_video(&self, _header: &VideoHeader, packet: Vec<u8>) -> Result<(), Vec<u8>> {
+        Err(packet)
+    }
+
     /// 画面 / 光标 / 声音包（[`airhand_proto::media`] 的格式：头 + 数据）。
     /// 界面收到画面包后确认（[`super::Command::Ack`]），被控端的在途帧控制因此把界面这一段也算进去
     fn packet(&self, packet: Vec<u8>) -> Result<(), UiClosed>;
@@ -332,6 +338,8 @@ pub enum SessionEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         landscape: Option<bool>,
         shared: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        position: Option<airhand_proto::handshake::ExtensionPosition>,
     },
     Applications {
         state: ApplicationState,
@@ -545,6 +553,12 @@ impl Arrivals {
         self.last = seq;
     }
 
+    /// 原生接收时直接累积确认，覆盖接管前还在等界面确认的帧。请求关键帧仍然需要 last。
+    fn native_ack(&mut self, seq: u32) {
+        self.pending.clear();
+        self.last = seq;
+    }
+
     /// 界面确认了第 `seq` 帧：它的到达时刻（不是交给过界面的帧、已经确认过的为 `None`）
     pub(super) fn take(&mut self, seq: u32) -> Option<u64> {
         let at = self.pending.iter().find(|(s, _)| *s == seq)?.1;
@@ -581,7 +595,7 @@ pub(super) struct SessionIo {
     pub camera: (crate::camera::Feed, Sealer),
     /// 剪贴板文件会话和收文件流的任务。
     pub files: (Files, OwnedTask<()>),
-    /// 被控端剪贴板里最新的文件（网页版、Android 从这里取）
+    /// 被控端剪贴板里最新的文件（Android 从这里取）
     pub remote: Arc<std::sync::Mutex<Option<RemoteOffer>>>,
 }
 
@@ -731,8 +745,16 @@ pub(super) async fn run(
                     if !path_announced {
                         media_paths.set_media(if direct { Via::Direct } else { Via::Relay });
                     }
-                    arrivals.lock().unwrap()[stream as usize].record(h.seq, arrived);
-                    out.packet(p).map_err(|_| ui_closed())?;
+                    match out.native_video(&h, p) {
+                        Ok(()) => {
+                            arrivals.lock().unwrap()[stream as usize].native_ack(h.seq);
+                            acker.ack(stream, h.seq, arrived);
+                        }
+                        Err(p) => {
+                            arrivals.lock().unwrap()[stream as usize].record(h.seq, arrived);
+                            out.packet(p).map_err(|_| ui_closed())?;
+                        }
+                    }
                     continue;
                 }
                 FromHost::VideoEvent(stream, v) => {
@@ -978,6 +1000,7 @@ pub(super) async fn run(
                     state,
                     landscape,
                     shared,
+                    position,
                 } => {
                     let state = if state.is_known() {
                         state
@@ -988,6 +1011,7 @@ pub(super) async fn run(
                         state,
                         landscape,
                         shared,
+                        position,
                     });
                 }
                 HostMsg::Gamepad { state, detail } => {
@@ -1134,7 +1158,7 @@ pub(super) async fn run(
 
     let clipper = async move {
         let Some((clip, enabled)) = local_clip else {
-            // 网页版：浏览器自己读剪贴板
+            // Android：界面自己读剪贴板
             return std::future::pending().await;
         };
         let mut tick = tokio::time::interval(CLIPBOARD_POLL);
@@ -1281,6 +1305,19 @@ fn shown_or_current(shown: Vec<u8>, current: u8) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_ack_supersedes_only_its_stream_and_keeps_the_keyframe_boundary() {
+        let mut streams = arrivals();
+        streams[0].record(u32::MAX, 42);
+        streams[1].record(1, 43);
+        streams[0].native_ack(0);
+        assert_eq!(streams[0].take(u32::MAX), None);
+        assert_eq!(streams[0].last(), 0);
+        assert_eq!(streams[1].take(1), Some(43));
+        streams[0].record(1, 44);
+        assert_eq!(streams[0].take(1), Some(44));
+    }
 
     #[test]
     fn path_updates_do_not_consume_the_rate_interval() {
@@ -1512,9 +1549,10 @@ mod tests {
                 state: ExtensionState::Starting,
                 landscape: Some(false),
                 shared: false,
+                position: Some(airhand_proto::handshake::ExtensionPosition::Left),
             })
             .unwrap(),
-            json!({"type": "extension", "state": "starting", "landscape": false, "shared": false})
+            json!({"type": "extension", "state": "starting", "landscape": false, "shared": false, "position": "left"})
         );
         assert_eq!(
             serde_json::to_value(SessionEvent::HostMute {

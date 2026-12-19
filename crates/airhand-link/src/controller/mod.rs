@@ -8,10 +8,9 @@
 //!
 //! 界面的 JSON 全都是 camelCase：字段名、枚举值（`"h264"`、`"android"`、`"quickSettings"`）、
 //! 带字段的枚举用一个字段标明是哪一种（命令 `cmd`、事件和输入 `type`、问题和提示 `kind`）。
-//! 样例见 `crates/airhand-link/tests/protocol.json`，三种界面的测试都读它。
+//! 样例见 `crates/airhand-link/tests/protocol.json`，各平台的测试都读它。
 //!
-//! 界面和本服务可以在同一台电脑上（桌面版、Android），也可以是经网络连过来的浏览器（网页版），
-//! 区别见 [`Frontend`]。
+//! 界面和本服务可以在同一台电脑上（桌面版），也可以通过 JNI（Android），区别见 [`Frontend`]。
 //!
 //! # 被控端掉线后的重连
 //!
@@ -22,7 +21,7 @@
 //! 与服务器的连接断过之后服务器不再记得谁在等谁，控制台在重新连上服务器时再连一次（还不在线的话会重新登记）。
 //!
 //! 凭证作废了（被控端的用户断开过所有控制端，或者换了控制码）时 `connect` 返回 [`Problem::Kicked`]：
-//! 自动重连就此停下；用户自己要连的（例如从"我的设备"打开）就不带凭证再连一次。
+//! 自动重连就此停下；用户自己要连的（例如从设备列表打开）就不带凭证再连一次。
 //!
 //! # 端到端加密
 //!
@@ -94,7 +93,8 @@ use crate::wire::{read_msg, write_msg};
 use airhand_proto::files::FileMsg;
 use airhand_proto::framing;
 use airhand_proto::handshake::{
-    ControllerIntro, DeviceAction, PublicKey, RoutePolicy, SEAL_OVERHEAD, SessionMode,
+    ControllerIntro, DeviceAction, ExtensionPosition, PublicKey, RoutePolicy, SEAL_OVERHEAD,
+    SessionMode,
 };
 use airhand_proto::media;
 use airhand_proto::session::{
@@ -201,8 +201,8 @@ pub enum Frontend {
 /// 服务器通知：控制码为 `code` 的被控端重新上线了，在等它的会话（[`Problem::HostOffline`]）现在重连
 pub type HostOnline = Arc<dyn Fn(u32) + Send + Sync>;
 
-/// 界面对一个会话的操作。JSON：`{"cmd": "input", "sid": 1, "events": [{"type": "releaseAll"}]}`，三种界面一样
-/// （桌面版和网页版经 WebSocket，见 [`crate::console`]；Android 经 JNI）。
+/// 界面对一个会话的操作。JSON：`{"cmd": "input", "sid": 1, "events": [{"type": "releaseAll"}]}`，各界面一样
+/// （桌面版经 WebSocket，见 [`crate::console`]；Android 经 JNI）。
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Command {
@@ -281,11 +281,15 @@ pub enum Command {
         sid: u32,
         landscape: bool,
     },
+    PositionExtension {
+        sid: u32,
+        position: ExtensionPosition,
+    },
     VirtualDisplay {
         sid: u32,
         settings: VirtualDisplaySettings,
     },
-    /// 把界面复制的文本发给被控端（网页版、Android：剪贴板由界面自己读）。走大块通道，网络慢、
+    /// 把界面复制的文本发给被控端（Android：剪贴板由界面自己读）。走大块通道，网络慢、
     /// 前面还排着好几次没发完时丢掉这一次
     Clipboard {
         sid: u32,
@@ -296,7 +300,7 @@ pub enum Command {
         sid: u32,
         enabled: bool,
     },
-    /// 界面这边的剪贴板换成了文字以外的东西、清空了（网页版、Android：界面自己读剪贴板）：之前公告的文件不再是最新的
+    /// 界面这边的剪贴板换成了文字以外的东西、清空了（Android：界面自己读剪贴板）：之前公告的文件不再是最新的
     /// （公告文件见 [`ControllerService::offer_files`]）
     ClipboardCleared {
         sid: u32,
@@ -377,6 +381,7 @@ impl Command {
             | Command::Privacy { sid, .. }
             | Command::Extend { sid, .. }
             | Command::OrientExtension { sid, .. }
+            | Command::PositionExtension { sid, .. }
             | Command::VirtualDisplay { sid, .. }
             | Command::Clipboard { sid, .. }
             | Command::ClipboardSync { sid, .. }
@@ -396,7 +401,7 @@ type Pending = Arc<Mutex<HashMap<u32, oneshot::Sender<Result<SessionGrant, Probl
 
 /// 怎样连这台被控端（除了控制码），开始时的画质和声音。界面保管这些，下次连时带上。
 ///
-/// JSON 是 camelCase，三种界面一样：`connect` 命令是它的字段加上 `code`（和各自的通道需要的，例如网页版的 `ch`）
+/// JSON 是 camelCase，各界面一样：`connect` 命令是它的字段加上 `code`（和各自的通道需要的，例如控制台的 `ch`）
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectOptions {
@@ -435,6 +440,8 @@ pub struct ConnectOptions {
     /// 独立扩展屏会话；首次连接和重连都在握手中传入像素尺寸。
     #[serde(default)]
     pub extension: Option<airhand_proto::handshake::ExtensionResolution>,
+    #[serde(default)]
+    pub extension_position: Option<ExtensionPosition>,
 }
 
 #[derive(Clone)]
@@ -468,7 +475,7 @@ struct SessionHandle {
     files: Files,
     /// 本机刚公告了文件、对方还没放好时扣住的输入（见 [`ControllerService::command`] 的输入）
     held: Arc<Mutex<Option<VecDeque<ControllerMsg>>>>,
-    /// 被控端剪贴板里最新的文件（网页版、Android 从这里取，见 [`ControllerService::remote_files`]）
+    /// 被控端剪贴板里最新的文件（Android 从这里取，见 [`ControllerService::remote_files`]）
     remote: Arc<Mutex<Option<RemoteOffer>>>,
 }
 
@@ -581,6 +588,7 @@ impl ControllerService {
                 if !size.valid() {
                     return Err(Problem::failed("invalid extension resolution"));
                 }
+                intro.extension_position = opts.extension_position;
                 SessionMode::Extension(size)
             }
             _ => return Err(Problem::failed("conflicting session modes")),
@@ -880,6 +888,9 @@ impl ControllerService {
             Command::OrientExtension { sid, landscape } => {
                 (sid, ControllerMsg::OrientExtension { landscape })
             }
+            Command::PositionExtension { sid, position } => {
+                (sid, ControllerMsg::PositionExtension(position))
+            }
             Command::VirtualDisplay { sid, settings } => {
                 (sid, ControllerMsg::VirtualDisplay(settings))
             }
@@ -912,7 +923,7 @@ impl ControllerService {
             Command::ClipboardSync { sid, enabled } => {
                 let sessions = self.inner.sessions.lock().unwrap();
                 let s = sessions.get(&sid).ok_or(Problem::NoSession)?;
-                // 网页版、Android 没有这个开关：剪贴板由界面自己决定发不发
+                // Android 没有这个开关：剪贴板由界面自己决定发不发
                 if let Some(c) = &s.clipboard {
                     c.store(enabled, Ordering::Relaxed);
                     if !enabled {
@@ -1042,7 +1053,7 @@ impl ControllerService {
         Ok(())
     }
 
-    /// 被控端剪贴板里最新的文件（网页版、Android：界面收到 [`SessionEvent::ClipboardFiles`] 之后从这里取）。
+    /// 被控端剪贴板里最新的文件（Android：界面收到 [`SessionEvent::ClipboardFiles`] 之后从这里取）。
     /// 编号不是 `clip` 的（已经被新的取代了）不给
     pub fn remote_files(&self, sid: u32, clip: u32) -> Result<RemoteOffer, Problem> {
         let sessions = self.inner.sessions.lock().unwrap();

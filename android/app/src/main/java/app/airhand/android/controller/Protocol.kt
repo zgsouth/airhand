@@ -1,6 +1,7 @@
 package app.airhand.android.controller
 
 import app.airhand.android.core.Codec
+import app.airhand.android.core.ExtensionPosition
 import app.airhand.android.core.ExtensionResolution
 import app.airhand.android.core.OsKind
 import app.airhand.android.core.Problem
@@ -133,7 +134,7 @@ enum class DeviceAction(val wire: String) {
 }
 
 /**
- * 发给 Rust 核心的命令（`Native.ctlCall`）：`connect`、`deviceAction` 加上和桌面版、网页版一样的会话命令
+ * 发给 Rust 核心的命令（`Native.ctlCall`）：`connect`、`deviceAction` 加上和桌面版一样的会话命令
  * （Rust 的 `airhand_link::controller::Command`，JSON 以 `cmd` 区分）。画面的确认走 `Native.ctlAck`，不经过 JSON。
  */
 object Commands {
@@ -147,7 +148,7 @@ object Commands {
         .put("action", action.wire)
 
     /**
-     * 控制码加上连接选项（Rust 的 `airhand_link::controller::ConnectOptions`，和桌面版、网页版一样）：
+     * 控制码加上连接选项（Rust 的 `airhand_link::controller::ConnectOptions`，和桌面版一样）：
      * `resume`：之前连上时得到的重连凭证（十六进制，见 [Resume]）；`hostKey`：之前记下的对方公钥（只认它）；
      * `pairing`：配对码（对方要求配对时用户输入的）；`settings` / `audio`：开始时的画质和要不要声音（在端到端握手里
      * 交给对方，它一开始就按这个建编码器）；`privacy`：要不要防窥模式（重连时带上现在的开关，对方一开始就保持着，
@@ -170,7 +171,10 @@ object Commands {
             if (route != RoutePolicy.AUTO) put("route", route.wire)
             if (terminal) put("terminal", true)
             if (viewOnly) put("viewOnly", true)
-            if (extension != null) put("extension", JSONObject().put("width", extension.width).put("height", extension.height))
+            if (extension != null) {
+                put("extension", JSONObject().put("width", extension.width).put("height", extension.height))
+                put("extensionPosition", extension.position.wire)
+            }
         }
 
     /** 连接选项（`ConnectOptions`） */
@@ -189,6 +193,8 @@ object Commands {
     fun display(sid: Int, index: Int): JSONObject = cmd("display", sid).put("index", index)
     fun extend(sid: Int, on: Boolean): JSONObject = cmd("extend", sid).put("on", on)
     fun orientExtension(sid: Int, landscape: Boolean): JSONObject = cmd("orientExtension", sid).put("landscape", landscape)
+    fun positionExtension(sid: Int, position: ExtensionPosition): JSONObject =
+        cmd("positionExtension", sid).put("position", position.wire)
     fun virtualDisplay(sid: Int, size: ExtensionResolution, scale: Int): JSONObject =
         cmd("virtualDisplay", sid).put("settings", JSONObject()
             .put("width", size.width).put("height", size.height).put("follow", size.follow).put("scale", scale))

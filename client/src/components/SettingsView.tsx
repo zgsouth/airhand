@@ -5,7 +5,7 @@
 //   以前这些都在托盘菜单里；
 // * 服务器：连接状态、地址和证书指纹（桌面版可以改）；
 // * 更新（桌面版，有更新源的构建才有）；
-// * 关于：版本、配置文件、快捷键、卸载（macOS）、退出 Airhand。
+// * 关于：版本、GitHub 仓库、配置文件、快捷键、卸载（macOS）、退出 Airhand。
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, toProblem, type HostState, type PrivacyChange, type Problem, type Relay, type ServerConfig } from "../lib/api";
 import { baseUrl } from "../lib/account";
@@ -1160,6 +1160,8 @@ function formatBytes(n: number): string {
 
 // ───────────────────────── 关于 ─────────────────────────
 
+const PROJECT_URL = "https://github.com/sqlpxc/airhand";
+
 function AboutPage() {
   const t = useT();
   const app = useStore((s) => s.app);
@@ -1175,6 +1177,19 @@ function AboutPage() {
           <div className="row-desc">{t("about.desktop", { version: app?.version ?? "—" })}</div>
         </div>
       </div>
+
+      <Group>
+        <Row
+          title="GitHub"
+          desc={
+            <a className="text-btn" href={PROJECT_URL} target="_blank" rel="noopener noreferrer">
+              {PROJECT_URL}
+            </a>
+          }
+        >
+          <CopyButton text={PROJECT_URL} />
+        </Row>
+      </Group>
 
       {/* 设置、本机的控制码、我的设备都在这个文件里 */}
       {app?.configPath && (

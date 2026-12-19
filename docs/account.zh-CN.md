@@ -2,8 +2,7 @@
 
 [← 回 README](../README.md)
 
-Airhand 原本是**控制码驱动**的：被控端连上中转服务器后拿到 6 位控制码，控制端输码找设备；"我的设备"只是本机
-`config.toml` 里的一份本地记录，换台电脑就看不到。
+Airhand 原本是**控制码驱动**的：被控端连上中转服务器后拿到 6 位控制码，控制端输码找设备；上游的“我的设备”只是本机 `config.toml` 里的一份本地记录。这个 fork 在主页只用账号设备列表，本地仍保存按设备区分的偏好。
 
 这个版本加了一条**账号线**：登录一个账号之后，同账号下登记过的设备会直接列出来，点一下就连，配对码由服务器按需下发。
 它和原来的控制码方式并存——不影响的，控制码照样能手输。
@@ -56,7 +55,7 @@ Airhand 原本是**控制码驱动**的：被控端连上中转服务器后拿�
 
 ### 账号设备
 
-新建连接页里，"我的设备"上面多了一块"账号设备"（`client/src/components/AccountPanel.tsx`）：
+主页的设备栏显示**账号设备**（`client/src/components/AccountPanel.tsx`）：
 同账号的设备、控制码。**点一下就是远程桌面**——配对码在这时候才从服务器取
 （`GET /device/credential`），不存在本机。取不到（对方换过配对码、服务器上那份过期了）就退回原来的流程：
 Airhand 要求配对码时界面会让你输。
@@ -66,7 +65,7 @@ Airhand 要求配对码时界面会让你输。
 灰掉并说明原因——远程应用只有 Windows 有，扩展屏幕要 Windows 或 macOS，远程终端三种桌面系统都行。
 老版本登记的设备没有平台信息，菜单不限制，连了不合适会给出具体错误。键盘上是 **Shift+Enter** 或菜单键。
 
-离线的设备也能点：服务器会让连接等着，对方一上线就接上，和"我的设备"里的重连一样。
+离线的设备也能点：服务器会让连接等着，对方一上线就接上。
 
 ### 本机登记
 
@@ -85,11 +84,11 @@ iOS 是原生 SwiftUI，不加载 `client/` 那套 React 界面，所以账号�
 | 文件 | 作用 |
 |---|---|
 | `ios/Airhand/Core/Account.swift` | account-api 客户端（`URLSession`）+ `@Observable` 的 `Account`：登录、token、设备列表、取配对码、登记本机、45 秒同步 |
-| `ios/Airhand/UI/AccountSection.swift` | 首页里"账号"那一块：没登录是登录卡片，登录后是账号设备列表（在"我的设备"上面） |
+| `ios/Airhand/UI/AccountSection.swift` | 首页里“账号”那一块：没登录是登录卡片，登录后是账号设备列表 |
 | `ios/Shared/SharedStore.swift` | `BuildDefaults.accountAPI` 读 Info.plist 里的 `AirhandAccountAPI` |
 | `ios/Airhand/Core/AppModel.swift`、`App.swift` | 启动时若已登录就开始同步；回前台拉一次，退后台停掉 |
 
-登录状态存在 App Group 里的 `account.json`（服务器地址、token、用户名、本机 uuid），和"我的设备"分开。
+登录状态存在 App Group 里的 `account.json`（服务器地址、token、用户名、本机 uuid），和本地设备偏好分开。
 
 **本机登记**：控制码优先取正在共享时的实时值，没在共享就用上次存下的（`SavedHostCode`），
 所以手机即使没在共享也能被别的设备看到，只是显示离线。配对码只在共享过之后才有

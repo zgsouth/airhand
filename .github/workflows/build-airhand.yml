@@ -11,10 +11,10 @@
 # 关于 account-api 地址是怎么进到客户端里的：
 #   workflow 把 AIRHAND_ACCOUNT_API 作为**构建期环境变量**注入，四个平台的构建步骤都能读到。
 #
-#   • Windows / macOS / 网页控制台（client/ 里的 React + Tauri）：已经接好，不用再改代码。
+#   • Windows / macOS 桌面客户端（client/ 里的 React + Tauri）：已经接好，不用再改代码。
 #       构建时注 VITE_AIRHAND_ACCOUNT_API，client/src/lib/account.ts 里用
 #       import.meta.env.VITE_AIRHAND_ACCOUNT_API 读它当登录页的默认服务器地址；
-#       用户在登录页里改过的地址存在 localStorage，优先于这个默认值。
+#       用户在登录页里改过的地址存在 Rust 的 prefs.json，优先于这个默认值。
 #       所以这两个平台的 job 里 secret 缺失 = 直接失败（避免产出一个连不上账号服务的包）。
 #
 #   • iOS（ios/）是**原生 SwiftUI，没有 WebView**，不加载 client/ 那套 React 界面，
@@ -24,8 +24,9 @@
 #       secret 缺失只给 warning：IPA 照样能用，只是登录页里要手填地址。
 #       明文 HTTP 的坑已经在 ios/project.yml 里处理了（ATS 整体放开，因为例外域名填不了 IP）。
 #
-#   • Android（android/）还是**原生 Kotlin，没有 WebView**，暂未接入账号：
-#       APK 里没有登录页，连接方式还是控制码 + 中继。这个 job 在 secret 缺失时只给 warning。
+#   • Android（android/）是**原生 Kotlin，没有 WebView**，已经接入账号：
+#       AIRHAND_ACCOUNT_API 写进 BuildConfig.ACCOUNT_API 作为登录卡片默认地址。
+#       这个 job 在 secret 缺失时只给 warning，用户仍可在登录卡片里手填。
 #       以后接入时注意 Android 9+ 禁止明文 HTTP：AndroidManifest 的 <application> 要加
 #       android:usesCleartextTraffic="true"，否则 http:// 内网地址请求直接失败
 #       （现象是「客户端报网络错误、服务端日志干干净净」，最难查）。
@@ -326,7 +327,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Android 是原生界面，还不消费 AIRHAND_ACCOUNT_API，所以缺了只提示不拦
+      # Android 是原生界面，AIRHAND_ACCOUNT_API 缺失时仍可在登录卡片里手填，所以只提示不拦
       - name: 校验 secret
         shell: bash
         env:
@@ -344,11 +345,11 @@ jobs:
           fi
           echo "中继地址：$S（指纹格式校验通过）"
           if [ -z "$A" ]; then
-            echo "::warning::没有 AIRHAND_ACCOUNT_API：Android 还没接账号登录，APK 功能不受影响"
+            echo "::warning::没有 AIRHAND_ACCOUNT_API：登录卡片需要手填账号服务地址"
           elif ! printf '%s' "$A" | grep -Eq '^https?://[^/]+$'; then
             echo "::warning::AIRHAND_ACCOUNT_API 格式不像 http(s)://host:port（$A），先忽略"
           else
-            echo "账号服务：$A（Android 原生端尚未接入，仅记录）"
+            echo "账号服务：$A"
           fi
       - uses: actions/setup-java@v6
         with:

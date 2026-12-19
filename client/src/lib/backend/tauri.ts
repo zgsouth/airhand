@@ -22,6 +22,7 @@ import type {
 import { ConsoleLink } from "../console";
 import type { Lang } from "../i18n";
 import type { ThemePref } from "../theme";
+import { reportFirstPaint } from "../visibility";
 import { desktopWallpaper, wallpaperBytes, type Wallpaper } from "../wallpaper";
 
 /** 把异步注册的监听变成同步返回的取消函数 */
@@ -51,6 +52,7 @@ const updates = {
 
 function windowFrame(): WindowFrame {
   const w = getCurrentWindow();
+  void reportFirstPaint(w).catch((e) => console.warn("can't report the first paint", e));
   return {
     visibilityWindow: async (label) => label ? TauriWindow.getByLabel(label) : w,
     monitorSize: async () => {
