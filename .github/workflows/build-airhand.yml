@@ -7,6 +7,8 @@
 #                         规则：必须带 http:// 或 https://，只写 host:port，不要结尾斜杠、不要带路径
 #                         只有 windows / macos 两个 job 强制要求（见下面说明），缺了会直接失败
 #   AIRHAND_ACCOUNT_USER  可选，登录页预填的用户名（只预填用户名，密码永远不烧进客户端）
+# Android 固定签名（Android job 必需）：
+#   ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD
 #
 # 关于 account-api 地址是怎么进到客户端里的：
 #   workflow 把 AIRHAND_ACCOUNT_API 作为**构建期环境变量**注入，四个平台的构建步骤都能读到。
@@ -370,6 +372,21 @@ jobs:
             "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" > /dev/null
       - uses: gradle/actions/setup-gradle@v6
 
+      - name: 固定 Android 签名密钥
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::缺少 Android 固定签名 Secret：ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          test -s "$RUNNER_TEMP/release.jks" || { echo "::error::Android keystore 解码失败"; exit 1; }
+          echo "AIRHAND_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
       # AIRHAND_ACCOUNT_API 由 build.gradle.kts 读进 BuildConfig.ACCOUNT_API（登录卡片预填用）
       # Kotlin 在 Gradle 进程内编译：CI 只构建一次，没必要单开 Kotlin 守护进程
       - name: 编译 APK
@@ -377,13 +394,31 @@ jobs:
         env:
           AIRHAND_ACCOUNT_API: ${{ env.AIRHAND_ACCOUNT_API }}
           AIRHAND_ACCOUNT_USER: ${{ env.AIRHAND_ACCOUNT_USER }}
+          AIRHAND_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          AIRHAND_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          AIRHAND_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease -Pkotlin.compiler.execution.strategy=in-process
+
+      - name: 验证固定签名
+        run: |
+          APK="$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          [ -n "$APK" ] || { echo "::error::找不到 release APK"; exit 1; }
+          CERTS="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK")"
+          printf '%s\n' "$CERTS"
+          printf '%s\n' "$CERTS" | grep -Fqi 'certificate SHA-256 digest: d0ecc39afa0642e3bb0e232099a53361a320c44a05545b89972438d9386de8e3' || {
+            echo "::error::APK 没有使用预期的 Android 固定发布签名"
+            exit 1
+          }
 
       - uses: actions/upload-artifact@v7
         with:
           name: airhand-android
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: 清理签名密钥
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
 
   ios:
     if: github.event_name != 'workflow_dispatch' || inputs.ios
