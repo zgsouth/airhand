@@ -1505,7 +1505,6 @@ fn pause_awdl_note() -> String {
     )
 }
 
-
 /// `language` 前面的说明
 fn language_note() -> String {
     tr!(
@@ -2357,7 +2356,6 @@ mod tests {
         let again = regenerate(Some(&doc.to_string())).unwrap().to_string();
         assert!(parse(&again).unwrap().pause_awdl);
     }
-
 
     fn device(code: &str) -> crate::devices::Device {
         crate::devices::Device {

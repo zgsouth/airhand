@@ -13,6 +13,10 @@ On a TV, the phone entry point also switches to the TV interface.
 
 ## Phone: Remote
 
+**Multiple servers**: in **Settings → Relay → Add server**, enter `host:port` and optionally a label and certificate fingerprint. Switch servers above the connection modes on **Remote**. Airhand remembers your selection and keeps devices and certificates separate, even when two servers use the same control code. Open sessions and reconnects keep their original server. **Share screen** always uses the primary server.
+
+Tap a server in Settings to edit it or remove an additional server. Close its sessions before changing the address or fingerprint or removing it. Stop sharing before editing the primary server. Removing a server clears its certificate record; saved devices reappear when you add the same address again.
+
 - Choose a connection type, then enter or paste a **6-digit control code**. The sixth digit starts the connection. Tap **Cancel** to stop it. If the field already contains a complete code, changing the mode won't retry it; tap **Connect** to try again. The remote screen opens once connected. Errors appear below the field.
 - **Pairing code**: the first time you connect to a computer or a phone it asks for the 6-digit pairing code shown there (a computer's Airhand home page, a phone's Share screen tab; a dialog pops up, on TVs the keypad switches to the pairing code). Once paired, it remembers this phone. If a device's identity changed since the last connection (reinstalled, or someone impersonating it), you need to enter its current pairing code to pair again. Sessions are end-to-end encrypted: the relay server can't see the screen or what you type
 - **Account devices**: after signing in to `account-api`, devices on the same account appear here. Tap a row to connect; the pairing code is fetched on demand. Swipe a device to pin it. Pins stay on this phone and aren't synced with the account. Remarks, deletion and cross-device management live in the account admin console.
@@ -37,11 +41,13 @@ Choose a category at the side and a tab at the top. **Quick** shows the device n
 - **Media → Quality**: choose a preset or tap a value to edit the resolution (short side 64–65535 px, 0 for native), frame rate (1–120 fps) or bitrate (0.1–100 Mbps). Also includes adaptive bitrate, codec preference, stats overlay and auto-rotate. Manual quality changes become the default. Actual output depends on the source, connection and decoder.
 - Auto picks the first mutually supported format in order: AV1, HEVC, H.264. Decoder errors, missing output or persistent suspected black AV1 output after a refresh trigger a fallback for this session only. You can also pick H.264 manually.
 - **Media → Audio**: sound, host mute and A/V sync. Switch monitors under **Media → Displays** when available.
-- **Input → Pointer**: mouse lock, local cursor, wheel and two-finger scrolling.
+- **Input → Pointer**: virtual mouse, mouse lock, local cursor, wheel and two-finger scrolling.
 - **Input → Keyboard**: double-tap the edge line for the keyboard, shortcuts (system actions when controlling a phone).
 - **Input → Clipboard**: send to the remote clipboard or type the text.
 - **Game**: game keys and gamepads for computers. For phones, **Keys** controls the navigation bar instead.
 - **Help**: gestures for the current input mode.
+
+**Typing in VMware Workstation**: click inside the VM to give it keyboard focus. When the Windows host recognizes the guest console, it automatically converts text from the phone keyboard and **Type it in** to keystrokes. For text that requires an input method, such as Chinese, copy it on the phone, choose **Input → Clipboard → Send to the remote clipboard**, then paste inside the VM (usually `Ctrl+Shift+V` in GNOME Terminal). This requires [VMware clipboard sharing](limitations.md#windows).
 
 Portrait or landscape: by default the screen follows how you hold the phone (the orientation sensor, even with the system's auto-rotate off); with "Auto-rotate screen" off in Settings it follows the remote picture (landscape for computers, portrait for a phone held upright). The menu can switch to the other orientation, which then stays for the rest of the connection. **Extend display** uses its own orientation setting on the connection page or in the session menu.
 
@@ -82,6 +88,14 @@ After you pinch to zoom the local view, a moment after your fingers stop the app
 - Sound uses adaptive jitter buffering (the same approach as the desktop console): each packet's lateness is measured against its capture time and the buffer grows right away to cover it, and the largest lateness of roughly the last minute is also the floor it shrinks back to, so an occasional hiccup doesn't cause another dropout as soon as the buffer shrinks. Small speed corrections cancel clock drift. Excessive backlog skips old audio; short notification sounds still play
 
 **[Windows virtual display settings](usage.md#windows-virtual-display-settings)**: open **Virtual display settings** on the main session menu. For isolation and headless desktops, follow the phone or tablet’s orientation, choose a preset or enter a size. Adjust Windows scale separately. Choose the size before enabling isolation when possible. The privacy screen does not switch monitors.
+
+### Virtual mouse
+
+When controlling a computer, turn on **Input → Pointer → Virtual mouse**. **Game → Game keys** has the same switch. You don't need to enable game keys or create a layout.
+
+- Tap the left or right button to click at the pointer. To drag, hold the left button and move the pointer with another finger outside the panel. Release the button to drop.
+- Swipe up or down on the center wheel to scroll in that direction. Drag the top bar to move just the panel.
+- Adjust size and opacity in **Pointer**. The switch, position, size and opacity are saved per computer. The panel is hidden in view-only sessions and when controlling a phone.
 
 ### Game keys
 

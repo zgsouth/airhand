@@ -15,7 +15,7 @@ struct AirhandApp: App {
                 .tint(Theme.accent)
         }
         .onChange(of: phase) { _, p in
-            app.controller.setForeground(p == .active)
+            app.setForeground(p == .active)
             app.session?.setBackground(p == .background)
             if p == .active { app.hostLive = HostLive.load() }
             // 账号同步只在用得着的时候跑：回到前台立刻拉一次，退到后台就停，省电
