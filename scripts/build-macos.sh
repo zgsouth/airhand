@@ -514,13 +514,8 @@ if [ "$IOS" = 1 ]; then
   AIRHAND_ACCOUNT_API="${AIRHAND_ACCOUNT_API:-}" AIRHAND_ACCOUNT_USER="${AIRHAND_ACCOUNT_USER:-}" \
     TEAM_ID="${TEAM_ID:-}" EXPORT_METHOD="${EXPORT_METHOD:-development}" \
     ios/scripts/build-ipa.sh
-  # 不设 TEAM_ID：ios/build/Airhand.ipa；设了 TEAM_ID：ios/build/export/Airhand.ipa
-  IPA=""
-  for _p in ios/build/export/Airhand.ipa ios/build/Airhand.ipa; do
-    if [ -f "$_p" ]; then IPA="$_p"; break; fi
-  done
-  unset _p
-  [ -n "$IPA" ] || die "没找到 ipa（应在 ios/build/Airhand.ipa 或 ios/build/export/Airhand.ipa，看看上面的 xcodebuild 输出）"
+  IPA="$HOME/Downloads/Airhand.ipa"
+  [ -f "$IPA" ] || die "没找到 ipa（应在 $IPA，看看上面的 xcodebuild 输出）"
   say "${GRN}✓ ipa：$IPA${RST}（$(du -h "$IPA" | awk '{print $1}')）"
 fi
 

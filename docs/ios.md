@@ -112,13 +112,15 @@ On a Mac with Xcode 27+ (which needs Apple silicon and macOS 26.6 or later; the 
 
 ```bash
 cd ios
-# IPA without a real signature (ad-hoc signed, entitlements included): build/Airhand.ipa
+# IPA without a real signature (ad-hoc signed, entitlements included)
 AIRHAND_SERVER=relay.example.com:4433 AIRHAND_SERVER_FP=<fingerprint> scripts/build-ipa.sh
-# Signed with your Apple developer account (signed in to Xcode): build/export/Airhand.ipa
+# Signed with your Apple developer account (signed in to Xcode)
 TEAM_ID=<team id> EXPORT_METHOD=development AIRHAND_SERVER=... AIRHAND_SERVER_FP=... scripts/build-ipa.sh
 ```
 
 `EXPORT_METHOD` can also be `ad-hoc`, `app-store-connect` (TestFlight / App Store) or `enterprise`. For development, run `xcodegen generate` and open `ios/Airhand.xcodeproj`; a build phase compiles the Rust core (`ios/native`), including the native terminal emulator, for the current SDK with `scripts/build-rust.sh`.
+
+After every successful build, the final IPA is copied to `~/Downloads/Airhand.ipa`, replacing any existing file with the same name. The intermediate outputs remain at `ios/build/Airhand.ipa` (ad-hoc) and `ios/build/export/Airhand.ipa` (signed).
 
 iOS only runs signed apps: use your developer account, Xcode with a free Apple ID (re-install every 7 days; if the App Group capability isn't available, remote control still works but sharing doesn't), or re-sign the unsigned IPA with tools like Sideloadly / AltStore (the app and its extension must share one App Group).
 

@@ -44,9 +44,9 @@
 
 ### 账号服务 account-api
 
-- 自写服务，当前版本 0.3.7。
+- 自写服务，当前版本 0.4.2。
 - 镜像打包使用 `account-api/build-image.sh`（构建 → 导出 legacy 布局 → gzip → 清理临时文件与旧版本）。
-- 已实现：登录、设备管理、软件管理（Markdown 预览）、上传凭证、`/release/publish/macos` 发布接口等。
+- 已实现：登录、设备管理、软件管理（Markdown 预览）、上传凭证、按应用隔离的发布管理（默认 Airhand，通用接口 `/release/publish/:app/:platform`）等。
 
 ### macOS / iOS 打包
 
@@ -54,7 +54,7 @@
   - 读取仓库根目录 `.build-env`（自动处理 CRLF、去首尾空白）；
   - 自动导入 `signing/*.p12` 并设置信任，使用固定签名身份保证 TCC 权限连续；
   - 三种模式：默认只打 macOS（app + dmg）；`--ios` 只打 iOS（ipa）；`--all` 同时打两个；
-  - 打包完成后只打印 app/dmg/ipa 路径，不自动打开或安装；
+  - 打包完成后只打印 app/dmg/ipa 路径，不自动打开或安装；每次 iOS 打包成功后将最终 IPA 复制到 `~/Downloads/Airhand.ipa` 并覆盖同名文件；
   - 默认自动上传 dmg 到 `AIRHAND_ACCOUNT_API/release/publish/macos`，使用 `Authorization: Bearer $AIRHAND_RELEASE_TOKEN`，`--no-upload` 可跳过；
   - 上传凭证来自管理台「发布管理 → 上传凭证」，有效期可配置，前缀应为 `ahr_`。
 - iOS 兼容性修复保留：

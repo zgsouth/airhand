@@ -129,10 +129,10 @@
 
 ```bash
 cd ios
-# 没有正式签名的 IPA（只做了 ad-hoc 签名，带着 App Group 等权限）：build/Airhand.ipa
+# 没有正式签名的 IPA（只做了 ad-hoc 签名，带着 App Group 等权限）
 AIRHAND_SERVER=relay.example.com:4433 AIRHAND_SERVER_FP=<指纹> scripts/build-ipa.sh
 
-# 用自己的 Apple 开发者账号签名（Xcode 里登录过这个账号），生成能直接安装的 build/export/Airhand.ipa
+# 用自己的 Apple 开发者账号签名（Xcode 里登录过这个账号），生成能直接安装的 IPA
 TEAM_ID=<团队 ID> EXPORT_METHOD=development AIRHAND_SERVER=... AIRHAND_SERVER_FP=... scripts/build-ipa.sh
 # EXPORT_METHOD 还可以是 ad-hoc（登记过的设备）、app-store-connect（TestFlight / App Store）、enterprise
 ```
@@ -145,7 +145,7 @@ TEAM_ID=<团队 ID> EXPORT_METHOD=development AIRHAND_SERVER=... AIRHAND_SERVER_
 # 需要正式签名就在 .build-env 里加 TEAM_ID=团队ID、EXPORT_METHOD=development
 ```
 
-`--ios` 的产物位置：未设 `TEAM_ID` 时是 `ios/build/Airhand.ipa`（ad-hoc 签名），设了 `TEAM_ID` 时是 `ios/build/export/Airhand.ipa`（正式签名）。
+每次成功打包后，最终 IPA 都会复制到 `~/Downloads/Airhand.ipa`（本机即 `/Users/zgsouth/Downloads/Airhand.ipa`），并覆盖已有同名文件。`ios/build/Airhand.ipa`（ad-hoc 签名）和 `ios/build/export/Airhand.ipa`（正式签名）仍作为构建过程产物保留。
 
 在 Xcode 里开发：`xcodegen generate` 之后打开 `ios/Airhand.xcodeproj`。构建阶段会调用 `scripts/build-rust.sh` 按当前的 SDK 编译包含原生终端模拟器的 Rust 核心（`ios/native`，静态库在 `ios/build/rust/<平台>/`）。
 
