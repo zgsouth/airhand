@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // ---------- 配置 ----------
-const VERSION = '0.3.9';
+const VERSION = '0.4.2';
 const PORT = Number(process.env.PORT || 8080);
 const DB_PATH = process.env.DB_PATH || '/data/account.db';
 const AUTH_USERNAME = process.env.AUTH_USERNAME;
@@ -193,7 +193,7 @@ const app = express();
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Max-Age', '86400');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
@@ -308,11 +308,11 @@ app.delete('/device', authMiddleware, (req, res) => {
 app.get('/healthz', (req, res) => res.json({ ok: true, version: VERSION }));
 
 // ---------- 上传凭证（脚本上传接口的限时口令） ----------
-// 发布管理 / 软件管理里创建，/release/publish/macos 和 /apps/upload 必须带上。
+// 发布管理 / 软件管理里创建，/release/publish/* 和 /apps/upload 必须带上。
 const { requireUploadToken } = require('./upload-tokens')(app, { db, authMiddleware });
 
-// ---------- 发布管理（自建更新机制） ----------
-// 安装包托管在这台服务上，客户端「设置 → 更新」手动检查时来这里查最新版。
+// ---------- 发布管理（按应用隔离的自建更新机制） ----------
+// 安装包托管在这台服务上，客户端按 app 查最新版；不传 app 时兼容 Airhand。
 // /release/* 查询不鉴权（还没登录的客户端也要能查更新）；/admin/* 全部要登录。
 require('./releases')(app, { db, authMiddleware, requireUploadToken });
 

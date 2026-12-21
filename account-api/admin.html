@@ -227,7 +227,7 @@
     <nav class="tabs">
       <button id="tabDevices" class="on">设备管理<span class="count" id="devCount"></span></button>
       <button id="tabNotifications">通知下发<span class="count" id="noticeCount"></span></button>
-      <button id="tabReleases">发布管理<span class="count" id="relCount"></span></button>
+      <button id="tabReleases" title="括号内为当前应用的版本数">发布管理<span class="count" id="relCount"></span></button>
       <button id="tabPolicy">更新策略</button>
       <button id="tabApps">软件管理<span class="count" id="appsCount"></span></button>
     </nav>
@@ -321,16 +321,47 @@
     <section id="releases" class="hidden">
       <div class="card">
         <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">发布应用</h2>
+          <span class="hint">各应用的版本、通道、更新策略和上传凭证完全隔离；不指定应用时默认为 Airhand</span>
+        </div>
+        <div class="grid" style="margin-top:14px">
+          <div>
+            <label>新增应用名称</label>
+            <input id="newReleaseAppName" type="text" placeholder="例如 MyTool" />
+          </div>
+          <div>
+            <label>标识 slug（可选）</label>
+            <input id="newReleaseAppSlug" type="text" placeholder="留空自动生成，如 mytool" />
+          </div>
+          <div style="align-self:end">
+            <div class="row">
+              <button class="primary" id="newReleaseAppBtn">新增应用</button>
+              <button class="danger" id="deleteReleaseAppBtn">删除当前应用</button>
+            </div>
+          </div>
+        </div>
+        <div class="msg" id="releaseAppMsg"></div>
+        <div style="margin-top:14px">
+          <label>发布应用（点击切换）</label>
+          <div id="releaseApp" class="app-tabs"></div>
+          <div id="releaseAppInfo" class="hint" style="margin-top:10px"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
           <h2 style="margin:0">上传新版本</h2>
-          <span class="hint">上传后是「未发布」，确认无误再点发布</span>
+          <span class="hint" id="relUploadHint">上传后是「未发布」，确认无误再点发布</span>
         </div>
         <div class="grid" style="margin-top:14px">
           <div>
             <label>平台</label>
             <select id="platform">
               <option value="windows">Windows（.exe）</option>
-              <option value="android">Android（.apk）</option>
               <option value="macos">macOS（.dmg）</option>
+              <option value="linux">Linux</option>
+              <option value="android">Android（.apk）</option>
+              <option value="ios">iOS（.ipa）</option>
             </select>
           </div>
           <div>
@@ -353,7 +384,7 @@
 
       <div class="card" style="margin-top:16px">
         <div class="row" style="justify-content:space-between">
-          <h2 style="margin:0">已上传的版本</h2>
+          <h2 style="margin:0">已上传的版本 <span id="relAppLabel" class="hint" style="font-weight:400"></span></h2>
           <button id="relReload">刷新</button>
         </div>
         <table>
@@ -365,8 +396,8 @@
 
       <div class="card" style="margin-top:16px">
         <div class="row" style="justify-content:space-between">
-          <h2 style="margin:0">上传凭证（macOS 脚本发布用）</h2>
-          <span class="hint">调用 <code>POST /release/publish/macos</code> 必须带 <code>Authorization: Bearer &lt;凭证&gt;</code>，过期自动失效</span>
+          <h2 style="margin:0">上传凭证（当前应用的脚本发布用）</h2>
+          <span class="hint">调用 <code>POST /release/publish/&lt;应用&gt;/&lt;平台&gt;</code> 必须带 <code>Authorization: Bearer &lt;凭证&gt;</code>，过期自动失效</span>
         </div>
         <div class="row" style="margin-top:14px;align-items:flex-end;gap:10px;flex-wrap:wrap">
           <div><label>凭证名称（备注）</label><input id="relTokenName" type="text" placeholder="例如 发布脚本 / 我的 Mac" /></div>
@@ -396,9 +427,15 @@
     <!-- 更新策略 -->
     <section id="policy" class="hidden">
       <div class="card">
-        <h2 style="margin:0 0 6px">更新策略</h2>
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0 0 6px">更新策略</h2>
+        </div>
+        <div style="margin-top:8px">
+          <label>发布应用（点击切换）</label>
+          <div id="policyApp" class="app-tabs"></div>
+        </div>
         <p class="hint" style="margin-bottom:14px">
-          这里配的是每个平台「客户端怎么检查更新」。改完点右边的保存，客户端下次启动就按新策略走。
+          这里配的是当前应用每个平台「客户端怎么检查更新」。改完点右边的保存，客户端下次启动就按新策略走。
         </p>
         <table>
           <thead><tr><th style="width:120px">平台</th><th style="width:170px">启动时自动检查</th><th>最低可用版本</th><th style="width:90px">操作</th></tr></thead>
@@ -407,7 +444,7 @@
         <div class="msg" id="policyMsg"></div>
         <p class="hint" style="margin-top:14px">
           <b>自动检查</b>：开着的话，客户端<b>每次启动查一次</b>（运行期间不再定时查），发现新版弹一次窗，可以「稍后」或「忽略此版本」；关掉就只能手动点「检查更新」。<br />
-          <b>最低可用版本</b>：低于这个版本的客户端会被<b>完全挡住</b>，只能「立即更新」或「退出」。留空表示不强制。填 <code>0.4.5</code> 这种写法，只影响当前平台。
+          <b>最低可用版本</b>：低于这个版本的客户端会被<b>完全挡住</b>，只能「立即更新」或「退出」。留空表示不强制。填 <code>0.4.5</code> 这种写法，只影响当前应用和当前平台。
         </p>
       </div>
     </section>
@@ -481,17 +518,29 @@
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = 'airhand.admin.token';
 const USER_KEY = 'airhand.admin.user';
+const RELEASE_APP_KEY = 'airhand.admin.releaseApp';
 let token = localStorage.getItem(TOKEN_KEY) || '';
 let devices = [];
 let notifications = [];
 let releases = [];
 let policies = [];
+let releaseApps = [];
+let selectedReleaseApp = 'airhand';
 let apps = [];
 let selectedAppId = null;
 let uploadTokens = { release: [], apps: [] };
 let tab = 'devices';
 
-const PLATFORM_LABEL = { windows: 'Windows', android: 'Android', macos: 'macOS' };
+const PLATFORM_LABEL = {
+  windows: 'Windows', macos: 'macOS', linux: 'Linux', android: 'Android', ios: 'iOS',
+};
+const PLATFORM_UPLOAD_LABEL = {
+  windows: 'Windows（.exe）',
+  macos: 'macOS（.dmg）',
+  linux: 'Linux',
+  android: 'Android（.apk）',
+  ios: 'iOS（.ipa）',
+};
 
 function show(id, on) { $(id).classList.toggle('hidden', !on); }
 
@@ -526,6 +575,9 @@ function logout(note) {
   devices = [];
   notifications = [];
   releases = [];
+  policies = [];
+  releaseApps = [];
+  selectedReleaseApp = 'airhand';
   apps = [];
   selectedAppId = null;
   uploadTokens = { release: [], apps: [] };
@@ -570,10 +622,8 @@ function enterPanel() {
   selectTab(tab);
   void loadDevices();
   void loadNotifications();
-  void loadReleases();
-  void loadPolicy();
+  void loadReleaseApps();
   void loadApps();
-  void loadTokens('release');
   void loadTokens('apps');
 }
 
@@ -927,12 +977,152 @@ function esc(s) {
   return String(s || '').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
+function currentReleaseApp() {
+  return releaseApps.find((a) => a.slug === selectedReleaseApp)
+    || releaseApps.find((a) => a.slug === 'airhand')
+    || releaseApps[0]
+    || null;
+}
+
+function currentReleaseSlug() {
+  return currentReleaseApp()?.slug || 'airhand';
+}
+
+function renderReleaseTabs() {
+  const current = currentReleaseApp();
+  for (const hostId of ['releaseApp', 'policyApp']) {
+    const tabs = $(hostId);
+    tabs.innerHTML = '';
+    for (const app of releaseApps) {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = app.slug === current?.slug ? 'on' : '';
+      tab.title = `${app.name} · ${app.slug}${app.summary ? ' · ' + app.summary : ''}`;
+      tab.textContent = app.name;
+      if (app.release_count) {
+        const count = document.createElement('span');
+        count.className = 'ver';
+        count.textContent = `${app.release_count} 个版本`;
+        tab.append(count);
+      }
+      tab.onclick = () => {
+        if (app.slug !== currentReleaseSlug()) void selectReleaseApp(app.slug);
+      };
+      tabs.append(tab);
+    }
+  }
+}
+
+function renderReleaseAppSelectors() {
+  const current = currentReleaseApp();
+  renderReleaseTabs();
+
+  const platformSelect = $('platform');
+  const platforms = current?.platforms?.length ? current.platforms : Object.keys(PLATFORM_LABEL);
+  platformSelect.innerHTML = '';
+  for (const platform of platforms) {
+    const option = document.createElement('option');
+    option.value = platform;
+    option.textContent = PLATFORM_UPLOAD_LABEL[platform] || PLATFORM_LABEL[platform] || platform;
+    platformSelect.append(option);
+  }
+  const defaultPlatform = platforms.includes(current?.default_platform)
+    ? current.default_platform
+    : platforms[0];
+  if (defaultPlatform) platformSelect.value = defaultPlatform;
+
+  const info = $('releaseAppInfo');
+  if (!current) {
+    info.textContent = '';
+  } else {
+    const details = [];
+    if (current.bundle_id) details.push(`Bundle ID: ${current.bundle_id}`);
+    if (current.version_hint) details.push(`建议版本: ${current.version_hint}`);
+    if (platforms.length) details.push(`平台: ${platforms.map((p) => PLATFORM_LABEL[p] || p).join(' / ')}`);
+    info.innerHTML = [
+      current.summary ? `<div>${esc(current.summary)}</div>` : '',
+      details.length ? `<div class="app-meta" style="margin-top:2px">${esc(details.join(' · '))}</div>` : '',
+    ].join('');
+  }
+
+  $('deleteReleaseAppBtn').disabled = !current || !!current.is_builtin;
+  $('relUploadHint').textContent = current
+    ? `${current.name}（${current.slug}）上传后是「未发布」，确认无误再点发布`
+    : '上传后是「未发布」，确认无误再点发布';
+  $('relAppLabel').textContent = current ? `${current.name} · ${current.slug}` : '';
+  $('version').placeholder = current?.version_hint || '0.4.6';
+}
+
+async function loadReleaseApps() {
+  try {
+    const rows = await api('/admin/release-apps');
+    releaseApps = Array.isArray(rows) ? rows : [];
+    const saved = localStorage.getItem(RELEASE_APP_KEY) || '';
+    if (saved && releaseApps.some((a) => a.slug === saved)) selectedReleaseApp = saved;
+    else if (!releaseApps.some((a) => a.slug === selectedReleaseApp)) {
+      selectedReleaseApp = (releaseApps.find((a) => a.slug === 'airhand') || releaseApps[0])?.slug || 'airhand';
+    }
+    renderReleaseAppSelectors();
+    await Promise.all([loadReleases(), loadPolicy(), loadTokens('release')]);
+  } catch (e) {
+    if (e.message !== 'unauthorized') setMsg('releaseAppMsg', e.message, 'bad');
+  }
+}
+
+async function selectReleaseApp(slug) {
+  if (!releaseApps.some((a) => a.slug === slug)) return;
+  selectedReleaseApp = slug;
+  localStorage.setItem(RELEASE_APP_KEY, slug);
+  renderReleaseAppSelectors();
+  setMsg('relMsg', '');
+  setMsg('policyMsg', '');
+  setMsg('relTokenMsg', '');
+  await Promise.all([loadReleases(), loadPolicy(), loadTokens('release')]);
+}
+
+async function createReleaseApp() {
+  const name = $('newReleaseAppName').value.trim();
+  if (!name) return setMsg('releaseAppMsg', '先填新增应用名称', 'bad');
+  const slug = $('newReleaseAppSlug').value.trim();
+  try {
+    const r = await api('/admin/release-apps', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, slug }),
+    });
+    $('newReleaseAppName').value = '';
+    $('newReleaseAppSlug').value = '';
+    selectedReleaseApp = r.slug;
+    localStorage.setItem(RELEASE_APP_KEY, r.slug);
+    setMsg('releaseAppMsg', `已新增发布应用 ${r.name}（${r.slug}）`, 'good');
+    await loadReleaseApps();
+  } catch (e) {
+    setMsg('releaseAppMsg', e.message, 'bad');
+  }
+}
+
+async function deleteReleaseApp() {
+  const app = currentReleaseApp();
+  if (!app) return;
+  if (app.is_builtin) return setMsg('releaseAppMsg', '内置发布应用不能删除', 'bad');
+  if (!confirm(`删除发布应用「${app.name}」（${app.slug}）？\n它的所有版本、文件、更新策略和发布上传凭证都会一起删掉。`)) return;
+  try {
+    await api('/admin/release-apps/' + app.id, { method: 'DELETE' });
+    selectedReleaseApp = 'airhand';
+    localStorage.setItem(RELEASE_APP_KEY, 'airhand');
+    setMsg('releaseAppMsg', `已删除发布应用 ${app.name}`, 'good');
+    await loadReleaseApps();
+  } catch (e) {
+    setMsg('releaseAppMsg', e.message, 'bad');
+  }
+}
+
 function renderReleases() {
   const tbody = $('relRows');
   $('relCount').textContent = releases.length ? ` (${releases.length})` : '';
   tbody.innerHTML = '';
   if (!releases.length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="empty">还没有上传过版本</td></tr>';
+    tbody.innerHTML = `<tr><td colspan="7" class="empty">${esc(currentReleaseApp()?.name || '这个应用')} 还没有上传过版本</td></tr>`;
     return;
   }
   for (const r of releases) {
@@ -960,7 +1150,7 @@ function renderReleases() {
     pub.textContent = r.published ? '撤回' : '发布';
     pub.onclick = async () => {
       try {
-        await api('/admin/releases/' + r.id + '/publish', {
+        await api(`/admin/releases/${r.id}/publish?app=${encodeURIComponent(currentReleaseSlug())}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ published: !r.published }),
@@ -974,9 +1164,9 @@ function renderReleases() {
     del.className = 'link danger';
     del.textContent = '删除';
     del.onclick = async () => {
-      if (!confirm(`删除 ${r.platform} ${r.version} 的安装包？文件也会一起删掉。`)) return;
+      if (!confirm(`删除 ${currentReleaseApp()?.name || r.app_name} 的 ${PLATFORM_LABEL[r.platform] || r.platform} ${r.version} 安装包？文件也会一起删掉。`)) return;
       try {
-        await api('/admin/releases/' + r.id, { method: 'DELETE' });
+        await api(`/admin/releases/${r.id}?app=${encodeURIComponent(currentReleaseSlug())}`, { method: 'DELETE' });
         await loadReleases();
       } catch (e) {
         setMsg('relMsg', e.message, 'bad');
@@ -989,8 +1179,14 @@ function renderReleases() {
 
 async function loadReleases() {
   try {
-    const rows = await api('/admin/releases');
+    const rows = await api('/admin/releases?app=' + encodeURIComponent(currentReleaseSlug()));
     releases = Array.isArray(rows) ? rows : [];
+    const app = currentReleaseApp();
+    if (app) {
+      app.release_count = releases.length;
+      app.published_count = releases.filter((release) => release.published).length;
+      renderReleaseTabs();
+    }
     renderReleases();
   } catch (e) {
     if (e.message !== 'unauthorized') setMsg('relMsg', e.message, 'bad');
@@ -1001,6 +1197,7 @@ async function upload() {
   const file = $('file').files[0];
   if (!file) return setMsg('uploadMsg', '先选一个安装包', 'bad');
   const fd = new FormData();
+  fd.append('app', currentReleaseSlug());
   fd.append('platform', $('platform').value);
   fd.append('channel', $('channel').value);
   fd.append('version', $('version').value.trim());
@@ -1011,7 +1208,7 @@ async function upload() {
   setMsg('uploadMsg', '上传中…（大包要一会儿，别关页面）');
   try {
     const r = await api('/admin/releases', { method: 'POST', body: fd });
-    setMsg('uploadMsg', `已上传 ${PLATFORM_LABEL[r.platform] || r.platform} ${r.version}，记得点「发布」`, 'good');
+    setMsg('uploadMsg', `已上传 ${r.app_name} 的 ${PLATFORM_LABEL[r.platform] || r.platform} ${r.version}，记得点「发布」`, 'good');
     $('version').value = '';
     $('notes').value = '';
     $('file').value = '';
@@ -1061,7 +1258,7 @@ function renderPolicy() {
     save.textContent = '保存';
     save.onclick = async () => {
       try {
-        await api('/admin/policy/' + p.platform, {
+        await api(`/admin/policy/${encodeURIComponent(p.platform)}?app=${encodeURIComponent(currentReleaseSlug())}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1069,7 +1266,7 @@ function renderPolicy() {
             min_version: minInput.value.trim(),
           }),
         });
-        setMsg('policyMsg', `${PLATFORM_LABEL[p.platform] || p.platform} 已保存`, 'good');
+        setMsg('policyMsg', `${currentReleaseApp()?.name || ''} · ${PLATFORM_LABEL[p.platform] || p.platform} 已保存`, 'good');
         await loadPolicy();
       } catch (e) {
         setMsg('policyMsg', e.message, 'bad');
@@ -1084,7 +1281,7 @@ function renderPolicy() {
 
 async function loadPolicy() {
   try {
-    const rows = await api('/admin/policy');
+    const rows = await api('/admin/policy?app=' + encodeURIComponent(currentReleaseSlug()));
     policies = Array.isArray(rows) ? rows : [];
     renderPolicy();
   } catch (e) {
@@ -1289,10 +1486,22 @@ function fmtDateTime(ms) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function tokenExample(scope, raw) {
+function tokenExample(scope, raw, appSlug = 'airhand') {
   const t = raw || '<上传凭证>';
   const origin = location.origin;
   if (scope === 'release') {
+    if (appSlug !== 'airhand') {
+      return [
+        `# 当前应用的脚本发布接口（应用 = ${appSlug}）`,
+        `curl -X POST ${origin}/release/publish/${appSlug}/macos \\`,
+        `  -H "Authorization: Bearer ${t}" \\`,
+        `  -F file=@${appSlug}-1.0.0.dmg \\`,
+        '  -F version=1.0.0 \\',
+        '  -F channel=stable \\',
+        "  -F notes='这一版改了什么' \\",
+        '  -F mandatory=0',
+      ].join('\n');
+    }
     return [
       '# 方式一：写进仓库根目录 .build-env，之后 ./scripts/build-macos.sh 自动上传',
       `AIRHAND_ACCOUNT_API=${origin}`,
@@ -1355,11 +1564,17 @@ function renderTokens(scope) {
 async function loadTokens(scope) {
   const p = TOKEN_SCOPE_PREFIX[scope];
   try {
-    const rows = await api('/admin/upload-tokens?scope=' + scope);
+    const query = new URLSearchParams({ scope });
+    if (scope === 'release') query.set('app', currentReleaseSlug());
+    const rows = await api('/admin/upload-tokens?' + query.toString());
     uploadTokens[scope] = Array.isArray(rows) ? rows : [];
     renderTokens(scope);
     const usable = uploadTokens[scope].find((t) => !t.expired);
-    $(p + 'TokenExample').textContent = tokenExample(scope, usable ? usable.token : '');
+    $(p + 'TokenExample').textContent = tokenExample(
+      scope,
+      usable ? usable.token : '',
+      scope === 'release' ? currentReleaseSlug() : 'airhand',
+    );
   } catch (e) {
     if (e.message !== 'unauthorized') setMsg(tokenMsgId(scope), e.message, 'bad');
   }
@@ -1370,16 +1585,22 @@ async function createToken(scope) {
   const name = $(p + 'TokenName').value.trim();
   const days = Number($(p + 'TokenDays').value);
   try {
+    const payload = { name, scope, days };
+    if (scope === 'release') payload.app = currentReleaseSlug();
     const t = await api('/admin/upload-tokens', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, scope, days }),
+      body: JSON.stringify(payload),
     });
     $(p + 'TokenName').value = '';
     setMsg(tokenMsgId(scope), `已创建「${t.name}」，有效期至 ${fmtDateTime(t.expires_at)}，点「复制凭证」保存`, 'good');
     await loadTokens(scope);
     const example = $(p + 'TokenExample');
-    example.textContent = tokenExample(scope, t.token);
+    example.textContent = tokenExample(
+      scope,
+      t.token,
+      scope === 'release' ? currentReleaseSlug() : 'airhand',
+    );
     const details = example.closest('details');
     if (details) details.open = true;
   } catch (e) {
@@ -1405,7 +1626,13 @@ function bindTokenTable(scope) {
     if (!t) return;
     const act = btn.dataset.act;
     if (act === 'copy-token') return copyTokenText(t.token, '凭证', scope);
-    if (act === 'copy-example') return copyTokenText(tokenExample(scope, t.token), '使用示例', scope);
+    if (act === 'copy-example') {
+      return copyTokenText(
+        tokenExample(scope, t.token, scope === 'release' ? currentReleaseSlug() : 'airhand'),
+        '使用示例',
+        scope,
+      );
+    }
     if (act === 'delete-token') {
       if (!confirm(`删除凭证「${t.name}」？用它的脚本会立刻上传失败。`)) return;
       try {
@@ -1439,6 +1666,8 @@ $('noticeTargetMode').onchange = () => {
   const selected = $('noticeTargetMode').value === 'selected';
   $('noticeTargetsWrap').classList.toggle('hidden', !selected);
 };
+$('newReleaseAppBtn').onclick = createReleaseApp;
+$('deleteReleaseAppBtn').onclick = deleteReleaseApp;
 $('relReload').onclick = loadReleases;
 $('uploadBtn').onclick = upload;
 

@@ -32,17 +32,22 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | PUT | `/device/remark` | Bearer | `{device_uuid, remark}`：给设备起备注名（最多 40 字，空字符串 = 清空） |
 | DELETE | `/device?device_uuid=` | Bearer | 删除设备（可选，清理脏数据用） |
 | GET | `/healthz` | 否 | 健康检查，返回 `{ok,version}` |
-| GET | `/release/latest?platform=&channel=&current=` | 否 | 有没有新版：返回那条发布（含 `version/size/sha256/notes/path`），已是最新返回 204 |
-| GET | `/release/check?platform=&channel=&current=` | 否 | 一次拿全：`{policy, force, release}`。policy = `auto_check / min_version`（只在启动时查，没有间隔） |
-| GET | `/release/:id/download` | 否 | 下载安装包，支持 Range（断点续传） |
-| POST | `/release/publish/macos` | 上传凭证（仅 `192.168.*` 来源） | 上传 macOS `.dmg` 并立即发布：请求头 `Authorization: Bearer <发布凭证>`，multipart `file`、`version`，可选 `channel`（默认 `stable`）、`notes`、`mandatory`。同一平台+通道+版本号已有记录时用新包覆盖（保留 id），供 `scripts/build-macos.sh` 自动发布 |
+| GET | `/release/apps` | 否 | 发布应用列表：`id/slug/name/summary/platforms/default_platform` 等；默认应用是 `airhand`，另内置 CutUtils `cututils` 和右键助手 `rightmate` |
+| GET | `/release/latest?app=&platform=&channel=&current=` | 否 | 有没有新版：返回该应用的那条发布（含 `app_slug/version/size/sha256/notes/path`），已是最新返回 204。`app` 省略时默认 `airhand` |
+| GET | `/release/check?app=&platform=&channel=&current=` | 否 | 一次拿全该应用的 `{policy, force, release}`。policy = `auto_check / min_version`（只在启动时查，没有间隔）。`app` 省略时默认 `airhand` |
+| GET | `/release/:id/download` | 否 | 下载安装包，支持 Range（断点续传）；可附 `?app=` 校验应用归属 |
+| POST | `/release/publish/macos` | 上传凭证（仅 `192.168.*` 来源） | Airhand 兼容接口：上传 macOS `.dmg` 并立即发布。请求头 `Authorization: Bearer <Airhand 发布凭证>`，multipart `file`、`version`，可选 `channel/notes/mandatory`。同一版本重传覆盖旧记录，供 `scripts/build-macos.sh` 自动发布 |
+| POST | `/release/publish/:app/:platform` | 绑定该应用的上传凭证（仅 `192.168.*` 来源） | 通用脚本发布：multipart `file`、`version`，可选 `channel/notes/mandatory`；立即发布并覆盖同一应用+平台+通道+版本号的旧记录 |
 | GET | `/admin` | 登录后 | 管理台网页：登录后顶部切「设备管理 / 通知下发 / 发布管理 / 更新策略 / 软件管理」，`/` 会跳到它 |
-| GET | `/admin/policy` | Bearer | 各平台的更新策略 |
-| PUT | `/admin/policy/:platform` | Bearer | `{auto_check, min_version}` |
-| GET | `/admin/releases` | Bearer | 发布列表 |
-| POST | `/admin/releases` | Bearer | multipart 上传：`platform`、`channel`、`version`、`notes`、`mandatory`、`file` |
-| POST | `/admin/releases/:id/publish` | Bearer | `{published:true|false}` 发布或撤回 |
-| DELETE | `/admin/releases/:id` | Bearer | 删除记录和文件 |
+| GET | `/admin/release-apps` | Bearer | 发布应用列表及版本统计 |
+| POST | `/admin/release-apps` | Bearer | 新增发布应用：`{name, slug?}`；slug 留空按名称生成，重复返回 409 |
+| DELETE | `/admin/release-apps/:id` | Bearer | 删除非默认应用及其版本、文件、策略和发布凭证；Airhand 不可删除 |
+| GET | `/admin/policy?app=` | Bearer | 当前应用各平台的更新策略；`app` 省略时默认 `airhand` |
+| PUT | `/admin/policy/:platform?app=` | Bearer | `{auto_check, min_version}`，只更新该应用+平台 |
+| GET | `/admin/releases?app=` | Bearer | 当前应用的发布列表；`app` 省略时默认 `airhand` |
+| POST | `/admin/releases` | Bearer | multipart 上传：`app`（可选，默认 `airhand`）、`platform`、`channel`、`version`、`notes`、`mandatory`、`file` |
+| POST | `/admin/releases/:id/publish?app=` | Bearer | `{published:true|false}` 发布或撤回；带 `app` 时必须是该应用的版本 |
+| DELETE | `/admin/releases/:id?app=` | Bearer | 删除记录和文件；带 `app` 时必须是该应用的版本 |
 | GET | `/apps` | 否 | 自研软件列表（JSON）：含 `slug/name/summary/description/homepage/latest/files`，以及 `page_path/page_url/download_path/download_url` |
 | GET | `/apps/:slug` | 否 | 单个软件 JSON |
 | GET | `/app/:slug` | 否 | 公开下载页（HTML）：简介、Markdown 渲染的详细介绍（支持 base64 图片）、版本列表、下载按钮 |
@@ -53,14 +58,42 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | POST | `/admin/apps` | Bearer | 管理台上传：字段同 `/apps/upload`，不限制来源（已鉴权） |
 | DELETE | `/admin/apps/:id` | Bearer | 删除软件及其全部文件 |
 | DELETE | `/admin/apps/:id/files/:fileId` | Bearer | 删除某个版本的文件 |
-| GET | `/admin/upload-tokens?scope=` | Bearer | 上传凭证列表；`scope` = `release`（macOS 发布）/ `apps`（软件上传） |
-| POST | `/admin/upload-tokens` | Bearer | 创建凭证：`{name?, scope, days?}`（默认 30 天，最长 3650 天）或 `{name?, scope, expires_at}`（毫秒时间戳），返回含明文 `token` |
+| GET | `/admin/upload-tokens?scope=&app=` | Bearer | 上传凭证列表；`scope` = `release`（应用版本发布）/ `apps`（软件上传）。`release` 可再按 `app` 过滤 |
+| POST | `/admin/upload-tokens` | Bearer | 创建凭证：`{name?, scope, app?, days?}`（默认 30 天，最长 3650 天）或 `{name?, scope, app?, expires_at}`（毫秒时间戳）。`release` 凭证绑定 `app`（默认 `airhand`），返回含明文 `token` 和 `app_slug` |
 | DELETE | `/admin/upload-tokens/:id` | Bearer | 删除凭证，立即失效 |
 | GET | `/notification/pending?device_uuid=` | 客户端 Bearer | 取本机待展示的桌面通知；返回后服务端记为已送达，重复轮询不会重复返回 |
 | POST | `/notification/ack` | 客户端 Bearer | `{device_uuid,ids:[通知 ID]}`：用户点击系统通知后确认；重复调用幂等 |
 | GET | `/admin/notifications` | Admin Bearer | 最近 200 条通知及目标数 / 已送达数 / 已确认数 |
 | POST | `/admin/notifications` | Admin Bearer | `{title,body,device_uuids?,expires_in_seconds?}`；不传 `device_uuids` 表示全部桌面设备，移动端会被排除 |
 | DELETE | `/admin/notifications/:id` | Admin Bearer | 删除通知及其全部接收记录 |
+
+## 发布管理（多应用隔离）
+
+管理台「发布管理」不再只服务 Airhand，而是按**发布应用**隔离：
+
+- 默认应用是 `airhand`（兼容旧客户端）；可在页面里新增别的应用，例如 `my-tool`。
+- 另内置 **右键助手**（`rightmate`）并预置了名称、简介、Bundle ID `com.rightmate.app`、macOS 平台和建议版本 `1.1.0`；管理台直接以软件 tab 展示。
+- 另内置 **CutUtils**（`cututils`）并预置了名称、简介、Bundle ID `com.zgsouth.cututils`、macOS 平台和建议版本 `1.0.0`；管理台直接以软件 tab 展示。
+- 每个应用独立维护版本、通道（`stable/beta`）、平台（`windows/macos/linux/android/ios`）、
+  自动检查/最低版本策略以及发布上传凭证。
+- 管理台「更新策略」同样按应用 tab 切换，每个 tab 只展示并修改当前应用各平台的策略。
+- 版本唯一键是 `(app, platform, channel, version)`：不同应用可以发布同一个平台、通道和版本号，互不覆盖；
+  查询、发布、撤回、删除和下载校验都带应用作用域。
+- `POST /release/publish/:app/:platform` 必须使用绑定该应用的上传凭证；旧 `/release/publish/macos`
+  固定发布到 Airhand，旧发布凭证迁移后自动绑定 `airhand`，现有 `scripts/build-macos.sh` 无需修改。
+- 旧数据库启动时会自动迁移：已有版本、策略和上传凭证全部归到 `airhand`，无需手工改库。
+
+通用脚本发布示例（先登录管理台，把发布凭证写进请求头）：
+
+```bash
+curl -X POST http://192.168.110.176:8080/release/publish/my-tool/macos \
+  -H 'Authorization: Bearer ahr_xxxxxxxx' \
+  -F file=@MyTool-1.0.0.dmg \
+  -F version=1.0.0 \
+  -F channel=stable \
+  -F notes='第一版' \
+  -F mandatory=0
+```
 
 ## 手动桌面通知
 
@@ -112,7 +145,7 @@ curl -s -X POST http://127.0.0.1:8080/admin/notifications \
 ```bash
 cd account-api
 ./build-image.sh                 # 用 package.json 里的版本
-./build-image.sh --bump 0.3.9    # 先把版本号改成 0.3.9（package.json / lock / server.js 三处）再构建
+./build-image.sh --bump 0.4.2    # 先把版本号改成 0.4.2（package.json / lock / server.js 三处）再构建
 ./build-image.sh --arch arm64    # 给 ARM NAS 打
 ```
 
@@ -129,9 +162,9 @@ cd account-api
 # --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
 # 老版本 Docker 的 docker load 会认为这是多架构索引而报错
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t account-api:0.3.9 --load .
+  -t account-api:0.4.2 --load .
 
-docker image inspect account-api:0.3.9 --format '{{.Architecture}}'   # 应为 amd64
+docker image inspect account-api:0.4.2 --format '{{.Architecture}}'   # 应为 amd64
 ```
 
 国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -149,12 +182,12 @@ Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来
 
 ```bash
 # Mac 上：先按上面构建，再导出 OCI 包
-docker save account-api:0.3.9 -o /tmp/oci.tar
+docker save account-api:0.4.2 -o /tmp/oci.tar
 
 # 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
 docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
   --override-arch amd64 --override-os linux \
-  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.3.9
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.4.2
 ```
 
 NAS 上：
@@ -170,7 +203,7 @@ docker load -i account-api-amd64.tar.gz
 
 ## NAS 部署
 
-镜像导入后 tag 就是 `account-api:0.3.9`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
+镜像导入后 tag 就是 `account-api:0.4.2`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
 
 ```bash
 cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET
@@ -205,7 +238,7 @@ YAML 锚点（`&logging` / `*logging`）、去掉了 `${VAR:?必须填}` 插值�
 - 最新版直链：`http://<NAS>:8080/app/<slug>/download`
 - 全部软件 JSON：`http://<NAS>:8080/apps`
 
-脚本一次上传全部信息（只允许 `192.168.*` 局域网直连，不需要登录，但必须带上管理台「软件管理 → 上传凭证」里创建的有效凭证；凭证分类型，软件凭证不能用于 macOS 发布，反之亦然）：
+脚本一次上传全部信息（只允许 `192.168.*` 局域网直连，不需要登录，但必须带上管理台「软件管理 → 上传凭证」里创建的有效凭证；凭证分类型，软件凭证不能用于版本发布，反之亦然）：
 
 ```bash
 curl -X POST http://192.168.110.176:8080/apps/upload \
@@ -223,9 +256,11 @@ curl -X POST http://192.168.110.176:8080/apps/upload \
 规则：`slug` 不填会按名字自动生成；同名再次上传沿用同一个软件记录；同一 `version` 重传替换旧文件；
 下载链接默认按请求的 Host 生成，反代/域名访问时配置 `PUBLIC_BASE_URL`。
 
-`/release/publish/macos` 同样要带凭证（`Authorization: Bearer ahr_xxxxxxxx`，或 `X-Upload-Token`）：管理台
-「发布管理 → 上传凭证」创建后把 token 写进 `.build-env` 的 `AIRHAND_RELEASE_TOKEN`，`scripts/build-macos.sh`
-会自动带上；没设 token 时脚本跳过上传并提示。凭证过期（401）、删掉（401）或类型不对（403）都会被拒绝。
+`/release/publish/macos` 同样要带 Airhand 发布凭证（`Authorization: Bearer ahr_xxxxxxxx`，或 `X-Upload-Token`）：
+管理台「发布管理」选中 Airhand 后在上传凭证里创建，把 token 写进 `.build-env` 的 `AIRHAND_RELEASE_TOKEN`，
+`scripts/build-macos.sh` 会自动带上；没设 token 时脚本跳过上传并提示。
+其他应用在管理台先新增发布应用，再为它创建绑定凭证，使用 `/release/publish/:app/:platform`。
+凭证过期（401）、删掉（401）、类型不对（403）或应用不匹配（403）都会被拒绝。
 
 `scripts/build-macos.sh` 也会把同一个 dmg 同步到软件管理：在「软件管理 → 上传凭证」创建一个 `aha_` 凭证，
 写进 `.build-env` 的 `AIRHAND_APPS_TOKEN`。名称、slug、简介和详细介绍默认分别是 `Airhand`、`airhand`、
