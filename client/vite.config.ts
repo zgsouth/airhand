@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 // 桌面客户端（Tauri）的界面构建。
 export default defineConfig({
   plugins: [react()],
+  define: { "import.meta.env.AIRHAND_DESKTOP": true },
   base: "./",
   clearScreen: false,
   server: {
