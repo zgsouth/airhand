@@ -2,8 +2,9 @@
 //
 // 这是主页上唯一的设备列表——这个 fork 去掉了官方的「我的设备」（本机记录），
 // 换台电脑也能看到同样的列表，配对码在连接时才从服务器取。
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BUILTIN_BASE, baseUrl, type AccountDevice } from "../lib/account";
+import type { DevicePresence } from "../lib/api";
 import {
   connectAccountDevice,
   refreshAccountDevices,
@@ -14,7 +15,7 @@ import {
 } from "../lib/actions";
 import { fmtCode } from "../lib/devices";
 import { useT } from "../lib/i18n";
-import { useStore, type AccountState } from "../lib/store";
+import { selectedRelay, useStore, type AccountState } from "../lib/store";
 import {
   IconAppWindow,
   IconExtension,
@@ -151,6 +152,7 @@ function SignInCard() {
 
 function DeviceList({ acc }: { acc: AccountState }) {
   const t = useT();
+  const presence = useAccountPresence();
   // 菜单（位置 + 是哪台）：连接方式 + 置顶 / 取消置顶，删除只在 web 管理端做
   const [menu, setMenu] = useState<{ x: number; y: number; d: AccountDevice } | null>(null);
 
@@ -177,6 +179,7 @@ function DeviceList({ acc }: { acc: AccountState }) {
             <DeviceRow
               key={d.device_uuid}
               d={d}
+              online={presence.get(d.control_code)}
               disabled={acc.busy}
               pinned={acc.pinned.includes(d.device_uuid)}
               onMenu={(x, y) => setMenu({ x, y, d })}
@@ -202,13 +205,31 @@ function DeviceList({ acc }: { acc: AccountState }) {
   );
 }
 
+/** 在线状态来自当前中转服务器的本地重连凭证；没有凭证的账号设备保持未知。 */
+function useAccountPresence(): DevicePresence {
+  const relay = useStore(selectedRelay);
+  const allDevices = useStore((s) => s.devices);
+  const savingServers = useStore((s) => s.savingServers);
+  const [presence, setPresence] = useState<DevicePresence>(() => new Map());
+  useLayoutEffect(() => {
+    if (savingServers || !relay.link || !relay.server) {
+      setPresence(new Map());
+      return;
+    }
+    return relay.link.watchDevices(relay.server, allDevices, setPresence);
+  }, [relay.link, relay.server, allDevices, savingServers]);
+  return presence;
+}
+
 function DeviceRow({
   d,
+  online,
   disabled,
   pinned,
   onMenu,
 }: {
   d: AccountDevice;
+  online?: boolean;
   disabled: boolean;
   pinned: boolean;
   onMenu: (x: number, y: number) => void;
@@ -219,6 +240,7 @@ function DeviceRow({
   // 有备注：主标题是备注名，设备名降到副标题；没备注：主标题是设备名，副标题是控制码
   const title = remark || name || fmtCode(d.control_code);
   const sub = remark ? (name || fmtCode(d.control_code)) : fmtCode(d.control_code);
+  const presenceLabel = online !== undefined ? t(online ? "devices.online" : "devices.offline") : undefined;
 
   // 长按 = 选方式。按住期间指针一动（想滚动、拖选）就取消，免得滑一下手指就弹菜单
   const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -248,7 +270,7 @@ function DeviceRow({
       role="button"
       tabIndex={0}
       className={`device-item ${disabled ? "disabled" : ""} ${pinned ? "pinned" : ""}`}
-      title={[title, sub].filter(Boolean).join(" · ")}
+      title={[title, presenceLabel, sub].filter(Boolean).join(" · ")}
       onClick={() => {
         // 长按 / 右键刚弹过菜单：紧接着那一下 click 不算“远程桌面”
         if (Date.now() - openedAt.current < 700) return;
@@ -294,7 +316,17 @@ function DeviceRow({
       <span className="avatar">{title.slice(0, 1).toUpperCase()}</span>
       <span className="device-meta">
         <span className="device-name">{title}</span>
-        <span className="device-sub">{sub}</span>
+        <span className="device-sub">
+          {presenceLabel && (
+            <span
+              className={`dot ${online ? "online" : "offline"}`}
+              role="img"
+              aria-label={presenceLabel}
+              title={presenceLabel}
+            />
+          )}
+          <span className="ellipsis">{sub}</span>
+        </span>
       </span>
       {pinned && <span className="device-pin">{t("account.pinnedTag")}</span>}
       <span className="device-actions">
