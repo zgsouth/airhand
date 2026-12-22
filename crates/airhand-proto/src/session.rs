@@ -969,7 +969,7 @@ open_enum! {
         AV1 = 2 => "av1",
         /// AV1 High，8 位 4:4:4，OBU。单独协商，支持 Main 不代表能解 High；只在用户选择真彩时请求
         AV1High = 3 => "av1High",
-        /// RIV Hybrid（无损桌面 + H.264 Annex-B）。只在双方明确支持、用户选择时请求。
+        /// RIV Hybrid（无损桌面 + 协商的视频层）。只在双方明确支持、用户选择时请求。
         /// 关键帧是 Session::header + 一条独立记录；其余帧每包一条记录。HOLD 不占画面序号。
         Riv = 4 => "riv",
     }
@@ -1312,6 +1312,11 @@ pub struct QualitySettings {
     #[cbor(n(6), skip_if = "is_false")]
     #[serde(default, skip_serializing_if = "is_false")]
     pub video_paused: bool,
+    /// 透传 RIV VideoSet：每个视频格式都必须显式声明，空集只接收无损桌面。
+    /// 由实际解码器填写，不存入设备画质。
+    #[cbor(n(7), skip_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub riv_video_mask: u8,
 }
 
 /// 默认是 false 的开关在数组末尾时省略
@@ -1329,6 +1334,7 @@ impl Default for QualitySettings {
             codec: Codec::H264,
             draw_cursor: false,
             video_paused: false,
+            riv_video_mask: 0,
         }
     }
 }
@@ -1339,6 +1345,9 @@ impl QualitySettings {
         self.fps = self.fps.clamp(1, 120);
         self.bitrate_kbps = self.bitrate_kbps.clamp(100, 100_000);
         self.codec = self.codec.or_h264();
+        if self.codec != Codec::Riv {
+            self.riv_video_mask = 0;
+        }
         self
     }
 }
@@ -1918,6 +1927,7 @@ mod tests {
             codec: Codec::AV1,
             draw_cursor: true,
             video_paused: true,
+            riv_video_mask: 0,
         };
         assert_eq!(
             serde_json::to_value(q).unwrap(),

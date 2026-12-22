@@ -469,7 +469,9 @@ export async function connectAccountDevice(
   const saved = st.devices.find((x) => x.code === d.control_code);
   // 画质：这台设备上次用的 > 新建连接页里选的预设 > 默认。别写死 DEFAULT_PRESET，
   // 不然用户在这儿调好的画质、在表单里选的预设都白设
-  const settings = saved?.quality ?? presetSettings(st.draft.preset, bestCodec(st.decoders));
+  const codec = bestCodec(st.decoders);
+  if (mode !== "terminal" && !codec) return;
+  const settings = saved?.quality ?? (codec ? presetSettings(st.draft.preset, codec) : null);
   let pairing: string | null = null;
   try {
     pairing = await account.credential(d.device_uuid);
@@ -481,6 +483,7 @@ export async function connectAccountDevice(
     await openTerminal(d.control_code, { pairing });
     return;
   }
+  if (!settings) return;
   await openSession(d.control_code, settings, { pairing, mode });
 }
 

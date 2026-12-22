@@ -75,7 +75,7 @@ npm run tauri build
 
 ### RIV
 
-桌面版默认包含 [RIV](https://github.com/sqlpxc/riv)，不需要额外的编译参数或 Wasm 工具链。桌面控制端用原生 Rust 解无损层；Windows / Linux 被控端支持 RIV 编码，Windows x64 还包含 `riv-gpu`，可用 NVIDIA D3D11 / NVENC 加速。连接后在**画质与带宽 → 编码格式**里选 **RIV**。自动选码仍使用 AV1、HEVC 或 H.264。
+桌面版默认包含 [RIV](https://github.com/sqlpxc/riv)，不需要额外的编译参数或 Wasm 工具链。桌面控制端用原生 Rust 解无损层；Windows / Linux 被控端支持 RIV 编码，Windows x64 还包含 `riv-gpu`，可用 NVIDIA D3D11 / NVENC 加速。连接后在**画质与带宽 → 编码格式**里选 **RIV**。自动选码优先使用 AV1、HEVC 或 H.264；都不可用时可选双方支持的 RIV，视频能力为空时只传无损桌面。
 
 网页控制台的 `npm run dev`、`npm run build`、`npm test` 和 Docker 构建会自动准备 `riv_web.wasm`。构建时会核对 `src-tauri/Cargo.lock` 中的 RIV 修订，下载对应的 GitHub 发布包，分别校验压缩包和解码器的 SHA-256。浏览器从网页控制台加载解码器，不访问 GitHub。离线开发前可在 `client/` 运行 `npm run riv:web` 预先缓存。
 
@@ -91,7 +91,7 @@ riv-gpu = { path = "../../riv/gpu" }
 
 执行 `cargo check --manifest-path src-tauri/Cargo.toml` 更新锁文件。使用本地覆盖时，网页构建和前端测试改从本地源码编译 `riv-web`，需先执行 `rustup target add wasm32-unknown-unknown`。提交或构建 Docker 镜像前，移除覆盖并再执行一次上述 Cargo 命令，确认锁文件恢复为 Git 版本。
 
-用 `cargo test --manifest-path src-tauri/Cargo.toml --lib riv` 测原生路径，`npm test` 测浏览器解码。有 NVENC 的 Windows x64 机器可单独跑硬件测试：`cargo test --manifest-path src-tauri/Cargo.toml --lib host::encoder::riv::gpu::tests -- --ignored --test-threads=1`。实际连接时看画质面板的编码器名称，`D3D11 + NVENC H.264` 表示硬件路径，`OpenH264` 表示软件路径。双显卡电脑以采集显示器所在的显卡为准。
+用 `cargo test --manifest-path src-tauri/Cargo.toml --lib ::riv` 测原生路径，`npm test` 测浏览器解码。支持 AV1、HEVC 和 H.264 NVENC 的 Windows x64 机器可单独跑硬件测试：`cargo test --manifest-path src-tauri/Cargo.toml --lib host::encoder::riv::gpu::tests -- --ignored --test-threads=1`。实际连接时看画质面板的编码器名称，`D3D11 + NVENC` 后面是协商的视频格式，`OpenH264` 表示软件路径。双显卡电脑以采集显示器所在的显卡为准。
 
 ### Windows 说明
 
