@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DevicesOther
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
@@ -31,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +54,7 @@ import app.airhand.android.core.AccountException
 import app.airhand.android.core.AccountManager
 import app.airhand.android.core.Code
 import app.airhand.android.data.pinFirst
+import app.airhand.android.ui.OsAvatar
 import app.airhand.android.ui.SectionTitle
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -74,6 +75,8 @@ fun AccountSection(
     val app = AirhandApp.instance
     val state by AccountManager.state.collectAsState()
     val pinned by app.pinned.flow.collectAsState()
+    val client = app.controller
+    val presence by key(client) { client.devicePresence.collectAsState() }
     val scope = rememberCoroutineScope()
 
     SectionTitle(stringResource(R.string.account_devices), modifier)
@@ -136,6 +139,7 @@ fun AccountSection(
             AccountDeviceCard(
                 d = d,
                 pinned = d.uuid in pinned,
+                online = presence[d.code],
                 busy = state.busy,
                 onConnect = {
                     scope.launch {
@@ -224,6 +228,7 @@ private fun SignInCard(modifier: Modifier) {
 private fun AccountDeviceCard(
     d: AccountDevice,
     pinned: Boolean,
+    online: Boolean?,
     busy: Boolean,
     onConnect: () -> Unit,
     onTogglePin: () -> Unit,
@@ -289,12 +294,7 @@ private fun AccountDeviceCard(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Outlined.DevicesOther,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
+                OsAvatar(os = null, size = 40.dp, online = online)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)

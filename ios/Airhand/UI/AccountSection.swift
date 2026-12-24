@@ -223,6 +223,11 @@ private struct AccountDeviceRow: View {
         return false
     }
 
+    private var online: Bool? {
+        guard !connecting, !waiting else { return nil }
+        return app.controller.deviceWatch.presence[deviceKey(app.controller.address, device.code)]
+    }
+
     /// 左滑露出「置顶 / 删除」，点删除再确认一次（不用 List：这个页面是 ScrollView 里的卡片）
     @State private var offset: CGFloat = 0
 
@@ -287,6 +292,16 @@ private struct AccountDeviceRow: View {
     private var row: some View {
         HStack(spacing: 14) {
             DeviceIcon(os: .unknown, size: 40)
+                .overlay(alignment: .bottomTrailing) {
+                    if let online {
+                        Circle()
+                            .fill(online ? Theme.good : Color.gray)
+                            .frame(width: 13, height: 13)
+                            .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
+                            .accessibilityHidden(true)
+                            .allowsHitTesting(false)
+                    }
+                }
             VStack(alignment: .leading, spacing: 3) {
                 Text(name)
                     .font(.headline).foregroundStyle(Theme.text).lineLimit(1)
@@ -319,6 +334,7 @@ private struct AccountDeviceRow: View {
         .background(Theme.card, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(Theme.stroke))
         .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .accessibilityValue(Text(verbatim: online.map { L.t($0 ? "device_online" : "device_offline") } ?? ""))
         // 滑开时点一下先收回去，不误连
         .onTapGesture {
             if offset != 0 {
