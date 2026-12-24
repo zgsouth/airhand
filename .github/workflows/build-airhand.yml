@@ -5,26 +5,19 @@
 #   AIRHAND_SERVER_FP     64 位十六进制指纹（服务器日志里打印的那串，冒号可留可去）
 #   AIRHAND_ACCOUNT_API   account-api 的地址，形如 http://192.168.110.176:8080
 #                         规则：必须带 http:// 或 https://，只写 host:port，不要结尾斜杠、不要带路径
-#                         只有 windows / macos 两个 job 强制要求（见下面说明），缺了会直接失败
+#                         Windows job 强制要求；Android 缺了只提示，用户仍可手填
 #   AIRHAND_ACCOUNT_USER  可选，登录页预填的用户名（只预填用户名，密码永远不烧进客户端）
 # Android 固定签名（Android job 必需）：
 #   ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD
 #
 # 关于 account-api 地址是怎么进到客户端里的：
-#   workflow 把 AIRHAND_ACCOUNT_API 作为**构建期环境变量**注入，四个平台的构建步骤都能读到。
+#   workflow 把 AIRHAND_ACCOUNT_API 作为**构建期环境变量**注入，Windows / Android 两个平台的构建步骤都能读到。
 #
-#   • Windows / macOS 桌面客户端（client/ 里的 React + Tauri）：已经接好，不用再改代码。
+#   • Windows 桌面客户端（client/ 里的 React + Tauri）：已经接好，不用再改代码。
 #       构建时注 VITE_AIRHAND_ACCOUNT_API，client/src/lib/account.ts 里用
 #       import.meta.env.VITE_AIRHAND_ACCOUNT_API 读它当登录页的默认服务器地址；
 #       用户在登录页里改过的地址存在 Rust 的 prefs.json，优先于这个默认值。
-#       所以这两个平台的 job 里 secret 缺失 = 直接失败（避免产出一个连不上账号服务的包）。
-#
-#   • iOS（ios/）是**原生 SwiftUI，没有 WebView**，不加载 client/ 那套 React 界面，
-#       所以账号是另写的一套（ios/Airhand/Core/Account.swift + UI/AccountSection.swift）：
-#       build-ipa.sh 把 AIRHAND_ACCOUNT_API 传给 xcodebuild，写进 Info.plist 的 AirhandAccountAPI，
-#       登录页用它当默认地址，用户可以在界面上改（存 App Group 的 account.json）。
-#       secret 缺失只给 warning：IPA 照样能用，只是登录页里要手填地址。
-#       明文 HTTP 的坑已经在 ios/project.yml 里处理了（ATS 整体放开，因为例外域名填不了 IP）。
+#       所以这个 job 里 secret 缺失 = 直接失败（避免产出一个连不上账号服务的包）。
 #
 #   • Android（android/）是**原生 Kotlin，没有 WebView**，已经接入账号：
 #       AIRHAND_ACCOUNT_API 写进 BuildConfig.ACCOUNT_API 作为登录卡片默认地址。
@@ -35,14 +28,12 @@
 #
 # 触发：
 #   • Actions → 左侧 build-airhand → Run workflow
-#     会出现四个勾选框，取消勾选就不构建那个平台（比如只留 android）
-#   • 打 tag 推送时自动构建全部四个平台（tag 触发没有勾选框）
+#     会出现 Windows / Android 两个勾选框，取消勾选就不构建那个平台
+#   • 打 tag 推送时自动构建 Windows 和 Android（tag 触发没有勾选框）
 #
 # 产物（运行页底部 Artifacts）：
 #   airhand-windows         NSIS 安装包
-#   airhand-macos-arm64     Apple Silicon 的 dmg + app
 #   airhand-android         APK（arm64-v8a / armeabi-v7a / x86_64）
-#   airhand-ios-unsigned    未签名的 ipa，安装前必须自己重签
 #
 # 版本说明（2026-11-25 逐个打开 action.yml 核对的 runs.using）：
 #   actions/checkout@v7        node24
@@ -52,8 +43,6 @@
 #   Swatinem/rust-cache@v2     node24（2.9.3）
 #   gradle/actions@v6          composite
 #   dtolnay/rust-toolchain     composite
-#
-# macOS 桌面端只出 Apple Silicon（arm64）包，不再构建 Intel / universal 版本。
 
 name: build-airhand
 
@@ -64,16 +53,8 @@ on:
         description: 构建 Windows 安装包
         type: boolean
         default: false
-      macos:
-        description: 构建 macOS（Apple Silicon）
-        type: boolean
-        default: false
       android:
         description: 构建 Android APK
-        type: boolean
-        default: true
-      ios:
-        description: 构建 iOS（未签名 ipa）
         type: boolean
         default: true
   push:
@@ -170,155 +151,6 @@ jobs:
         with:
           name: airhand-windows
           path: client/src-tauri/target/release/bundle/nsis/*.exe
-          if-no-files-found: error
-
-  macos:
-    if: github.event_name != 'workflow_dispatch' || inputs.macos
-    # macos-latest 与 macos-15 都是 arm64，编出来的就是 Apple Silicon 原生包
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: 校验 secret
-        shell: bash
-        env:
-          S: ${{ secrets.AIRHAND_SERVER }}
-          F: ${{ secrets.AIRHAND_SERVER_FP }}
-          A: ${{ secrets.AIRHAND_ACCOUNT_API }}
-        run: |
-          if [ -z "$S" ] || [ -z "$F" ]; then
-            echo "::error::缺少 AIRHAND_SERVER 或 AIRHAND_SERVER_FP secret"
-            exit 1
-          fi
-          if ! printf '%s' "$F" | tr -d ': ' | grep -Eq '^[0-9a-fA-F]{64}$'; then
-            echo "::error::AIRHAND_SERVER_FP 不是 64 位十六进制"
-            exit 1
-          fi
-          if [ -z "$A" ]; then
-            echo "::error::缺少 AIRHAND_ACCOUNT_API secret（形如 http://192.168.110.176:8080）"
-            exit 1
-          fi
-          if ! printf '%s' "$A" | grep -Eq '^https?://[^/]+$'; then
-            echo "::error::AIRHAND_ACCOUNT_API 必须是 http(s)://host:port，不能以 / 结尾、不能带路径"
-            exit 1
-          fi
-          echo "中继地址：$S（指纹格式校验通过）"
-          echo "账号服务：$A"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: client/package-lock.json
-
-      # 不再装 x86_64-apple-darwin：只编 runner 自己的架构（arm64）
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: client/src-tauri
-
-      - name: 安装 CMake
-        run: brew install cmake
-
-      - name: 安装前端依赖
-        working-directory: client
-        run: npm ci
-
-      # 签名证书（可选）：配了 MACOS_CERT_P12 就用固定证书签，没配就还是 Tauri 的临时签名。
-      #
-      # 为什么要固定证书：macOS 的权限（屏幕录制、辅助功能、输入监控、本地网络）认的是**代码签名**，
-      # 不是 App 路径或名字。临时签名（ad-hoc）每次编译的 cdhash 都不同，系统就把每次安装当成
-      # 一个新 App，权限全部作废、要重新勾选。固定证书后覆盖安装就是真正的升级。
-      #
-      # 三个 secret：MACOS_CERT_P12（p12 的 base64）、MACOS_CERT_PASSWORD、MACOS_SIGNING_IDENTITY
-      #
-      # 不用 Tauri 自带的 APPLE_CERTIFICATE：它只把 p12 导进临时钥匙串，自签名证书没设信任，
-      # `security find-identity -v` 就看不到它，最后报 "failed to resolve signing identity"。
-      # 这里自己做：建钥匙串 → 导入 p12 → 把证书设为信任 → 只把身份名交给 Tauri。
-      #
-      # 注意：GitHub Actions 的 if 里不能用 secrets 上下文，所以判断放在脚本里。
-      - name: 导入签名证书
-        env:
-          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          CERT_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-        run: |
-          if [ -z "$CERT_P12" ]; then
-            echo "没有配置 MACOS_CERT_P12，继续用临时签名（覆盖安装后权限会被重置）"
-            exit 0
-          fi
-
-          KEYCHAIN="$RUNNER_TEMP/airhand-signing.keychain-db"
-          KEYCHAIN_PASS="$(uuidgen)"
-          P12="$RUNNER_TEMP/cert.p12"
-          printf '%s' "$CERT_P12" | /usr/bin/openssl base64 -d -A -out "$P12"
-
-          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
-          security import "$P12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" \
-            -T /usr/bin/codesign -T /usr/bin/security
-          # 不加这个，codesign 会弹权限框（CI 上没人点）→ 签名失败
-          security set-key-partition-list -S apple-tool:,apple:,codesign: \
-            -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" > /dev/null
-          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
-
-          # 自签名证书必须设为信任，否则 find-identity -v 里不出现，Tauri 解析不到身份
-          # 用系统自带的 LibreSSL：钥匙串导出的 p12 是 RC2-40-CBC（老算法），
-          # OpenSSL 3（Homebrew 装的）默认不加载 legacy provider，读不了
-          /usr/bin/openssl pkcs12 -in "$P12" -clcerts -nokeys -passin "pass:$CERT_PASSWORD" \
-            -out "$RUNNER_TEMP/cert.pem" 2>/dev/null || true
-          if [ -s "$RUNNER_TEMP/cert.pem" ]; then
-            sudo security add-trusted-cert -d -r trustRoot \
-              -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem" || true
-          else
-            echo "::warning::p12 里没有证书（只有私钥？）——导出时请选「证书」那一行，p12 才会带上证书"
-          fi
-
-          echo "--- 可用的代码签名身份 ---"
-          IDENTITIES="$(security find-identity -v -p codesigning "$KEYCHAIN" || true)"
-          echo "$IDENTITIES"
-
-          # 优先按名字找；名字对不上（secret 写错、证书 CN 有额外字段）就退回用哈希，
-          # codesign 认哈希，比名字更不容易出错
-          LINE="$(echo "$IDENTITIES" | grep -F "$CERT_IDENTITY" | head -1)"
-          if [ -z "$LINE" ]; then
-            LINE="$(echo "$IDENTITIES" | grep -E '^[[:space:]]*[0-9]+\)' | head -1)"
-            [ -n "$LINE" ] && echo "::warning::找不到名字「$CERT_IDENTITY」，改用钥匙串里的第一个身份"
-          fi
-
-          if [ -n "$LINE" ]; then
-            ID_HASH="$(echo "$LINE" | awk '{print $2}')"
-            echo "APPLE_SIGNING_IDENTITY=$ID_HASH" >> "$GITHUB_ENV"
-            echo "签名身份：$LINE"
-          else
-            echo "::warning::钥匙串里没有任何可用于代码签名的身份，这次退回临时签名"
-          fi
-
-      - name: 编译 Apple Silicon 包
-        working-directory: client
-        env:
-          AIRHAND_ACCOUNT_API: ${{ env.AIRHAND_ACCOUNT_API }}
-          VITE_AIRHAND_ACCOUNT_API: ${{ env.VITE_AIRHAND_ACCOUNT_API }}
-          VITE_AIRHAND_ACCOUNT_USER: ${{ env.VITE_AIRHAND_ACCOUNT_USER }}
-        run: npm run tauri build -- --bundles app,dmg
-
-      # 签名没生效的话这里能直接看出来（Authority 是证书名）
-      - name: 检查签名结果
-        run: |
-          APP="client/src-tauri/target/release/bundle/macos/Airhand.app"
-          echo "--- codesign ---"
-          codesign -dv --verbose=4 "$APP" 2>&1 | grep -E "Identifier|Authority|Signature|TeamIdentifier" || true
-          if codesign -dv "$APP" 2>&1 | grep -q "Signature=adhoc"; then
-            echo "::warning::当前是临时签名（ad-hoc）：覆盖安装后权限会被重置。配好证书 secret 即可解决"
-          fi
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: airhand-macos-arm64
-          path: |
-            client/src-tauri/target/release/bundle/dmg/*.dmg
-            client/src-tauri/target/release/bundle/macos/*.app
           if-no-files-found: error
 
   android:
@@ -419,64 +251,3 @@ jobs:
       - name: 清理签名密钥
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
-
-  ios:
-    if: github.event_name != 'workflow_dispatch' || inputs.ios
-    # 上游注释：代码用到了新 SDK 的接口（allowBluetoothHFP），macos-15 自带的 Xcode 16.4 编不过，
-    # 必须用 Xcode 27 的镜像。xcode-27 是 GitHub 按 Xcode 版本命名的 runner 标签。
-    runs-on: xcode-27
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-
-      # iOS 也接了账号（原生 SwiftUI 那套），但缺这个 secret 只是登录页要手填地址，不拦构建
-      - name: 校验 secret
-        shell: bash
-        env:
-          S: ${{ secrets.AIRHAND_SERVER }}
-          F: ${{ secrets.AIRHAND_SERVER_FP }}
-          A: ${{ secrets.AIRHAND_ACCOUNT_API }}
-        run: |
-          if [ -z "$S" ] || [ -z "$F" ]; then
-            echo "::error::缺少 AIRHAND_SERVER 或 AIRHAND_SERVER_FP 这两个 secret"
-            exit 1
-          fi
-          if ! printf '%s' "$F" | tr -d ': ' | grep -Eq '^[0-9a-fA-F]{64}$'; then
-            echo "::error::AIRHAND_SERVER_FP 不是 64 位十六进制"
-            exit 1
-          fi
-          echo "中继地址：$S（指纹格式校验通过）"
-          if [ -z "$A" ]; then
-            echo "::warning::没有 AIRHAND_ACCOUNT_API：IPA 照样能装，只是登录页里要手填账号服务地址"
-          elif ! printf '%s' "$A" | grep -Eq '^https?://[^/]+$'; then
-            echo "::warning::AIRHAND_ACCOUNT_API 格式不像 http(s)://host:port（$A），先忽略"
-          else
-            echo "账号服务：$A（写进 Info.plist 的 AirhandAccountAPI）"
-          fi
-      - name: 选择 Xcode
-        run: |
-          if [ -n "${XCODE_VERSION:-}" ]; then
-            sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
-          fi
-          xcodebuild -version
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-
-      - name: 安装 XcodeGen
-        run: brew install xcodegen
-
-      # 不设 TEAM_ID：产出 ad-hoc 签名的 IPA，安装前要自己重签（见 docs/ios.md）
-      # build-ipa.sh 从环境变量读取 AIRHAND_ACCOUNT_API，写进 Info.plist 的 AirhandAccountAPI 键，
-      # 并在 Info.plist 里带上 ATS 例外，否则 http:// 会被系统拦截
-      - name: 编译 IPA
-        env:
-          AIRHAND_ACCOUNT_API: ${{ env.AIRHAND_ACCOUNT_API }}
-          AIRHAND_ACCOUNT_USER: ${{ env.AIRHAND_ACCOUNT_USER }}
-        run: ios/scripts/build-ipa.sh
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: airhand-ios-unsigned
-          path: ios/build/Airhand.ipa
-          if-no-files-found: error
