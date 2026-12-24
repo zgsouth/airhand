@@ -400,6 +400,19 @@ async function syncTick() {
 
 /** 这次运行里已经用"没在共享"的身份登记过的控制码（见 registerThisDevice） */
 let registeredPaused: string | null = null;
+let cachedAppVersion: string | null = null;
+
+async function appVersionForRegistration(): Promise<string> {
+  const loaded = store.get().app?.version;
+  if (loaded) return loaded;
+  if (cachedAppVersion !== null) return cachedAppVersion;
+  try {
+    cachedAppVersion = (await api.appInfo()).version || "";
+    return cachedAppVersion;
+  } catch {
+    return "";
+  }
+}
 
 /**
  * 把本机登记到账号：别的设备就能在这台电脑上线时看到它。
@@ -423,12 +436,14 @@ export async function registerThisDevice(): Promise<void> {
   const code = String(id.code).padStart(6, "0");
   if (!id.hosting && registeredPaused === code) return;
   try {
+    const appVersion = await appVersionForRegistration();
     await account.registerSelf({
       uuid: account.deviceUuid(),
       name: id.name || "Airhand",
       controlCode: code,
       pairingCode: id.pairing,
       os: HOST_OS,
+      appVersion,
     });
     registeredPaused = id.hosting ? null : code;
     store.setAccount({ self: id.hosting ? true : "notHosting" });

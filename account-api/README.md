@@ -26,9 +26,9 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
 | POST | `/auth/login` | 否 | `{username,password,scope?}` → `{token}`；`scope` 默认 `client`，管理台传 `admin` |
-| POST | `/device/register` | Bearer | `{device_uuid,device_name,control_code,pairing_code,os}`，按 uuid upsert，并按控制码删掉同码的其它 uuid（返回 `deduped` 条数）。`os` 是被控端平台（`windows` / `macos` / `linux`），只作提示，不校验 |
+| POST | `/device/register` | Bearer | `{device_uuid,device_name,control_code,pairing_code,os,app_version?}`，按 uuid upsert，并按控制码删掉同码的其它 uuid（返回 `deduped` 条数）。`os` 是被控端平台（`windows` / `macos` / `linux` / `android` / `ios`）；`app_version` 是客户端软件版本，只作展示，最多 64 字符 |
 | POST | `/device/heartbeat` | Bearer | `{device_uuid}`，更新 last_seen |
-| GET | `/device/list` | Bearer | 设备列表（uuid / 名字 / 控制码 / last_seen / remark / os），不含配对码、不含在线状态 |
+| GET | `/device/list` | Bearer | 设备列表（uuid / 名字 / 控制码 / last_seen / remark / os / app_version），不含配对码；管理台「设备管理」同时展示软件版本 |
 | GET | `/device/credential?device_uuid=` | Bearer | 按需返回明文 `pairing_code` |
 | PUT | `/device/remark` | Bearer | `{device_uuid, remark}`：给设备起备注名（最多 40 字，空字符串 = 清空） |
 | DELETE | `/device?device_uuid=` | Bearer | 删除设备（可选，清理脏数据用） |
@@ -159,7 +159,7 @@ curl -s -X POST http://127.0.0.1:8080/admin/notifications \
 ```bash
 cd account-api
 ./build-image.sh                 # 用 package.json 里的版本
-./build-image.sh --bump 0.5.1    # 先把版本号改成 0.5.1（package.json / lock / server.js 三处）再构建
+./build-image.sh --bump 0.5.2    # 先把版本号改成 0.5.2（package.json / lock / server.js 三处）再构建
 ./build-image.sh --arch arm64    # 给 ARM NAS 打
 ```
 
@@ -176,9 +176,9 @@ cd account-api
 # --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
 # 老版本 Docker 的 docker load 会认为这是多架构索引而报错
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t account-api:0.5.1 --load .
+  -t account-api:0.5.2 --load .
 
-docker image inspect account-api:0.5.1 --format '{{.Architecture}}'   # 应为 amd64
+docker image inspect account-api:0.5.2 --format '{{.Architecture}}'   # 应为 amd64
 ```
 
 国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -196,12 +196,12 @@ Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来
 
 ```bash
 # Mac 上：先按上面构建，再导出 OCI 包
-docker save account-api:0.5.1 -o /tmp/oci.tar
+docker save account-api:0.5.2 -o /tmp/oci.tar
 
 # 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
 docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
   --override-arch amd64 --override-os linux \
-  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.5.1
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.5.2
 ```
 
 NAS 上：
@@ -217,7 +217,7 @@ docker load -i account-api-amd64.tar.gz
 
 ## NAS 部署
 
-镜像导入后 tag 就是 `account-api:0.5.1`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
+镜像导入后 tag 就是 `account-api:0.5.2`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
 
 ```bash
 cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET / DB_*

@@ -17,6 +17,7 @@ const visibleDevices = computed(() => {
   return state.devices.filter((device) => (
     String(device.device_name || '').toLowerCase().includes(query)
     || String(device.control_code || '').includes(query)
+    || String(device.app_version || '').toLowerCase().includes(query)
   ));
 });
 
@@ -87,7 +88,19 @@ async function removeDevice(device) {
   }
 }
 
-const osLabel = (os) => ({ windows: 'Windows', macos: 'macOS', linux: 'Linux' }[os] || '');
+const osLabel = (os) => ({
+  windows: 'Windows',
+  macos: 'macOS',
+  linux: 'Linux',
+  android: 'Android',
+  ios: 'iOS',
+}[os] || '');
+
+const appVersionLabel = (version) => {
+  const value = String(version || '').trim();
+  if (!value) return '未知';
+  return /^v/i.test(value) ? value : `v${value}`;
+};
 
 onMounted(refresh);
 </script>
@@ -96,7 +109,7 @@ onMounted(refresh);
   <section>
     <div class="row spread" style="margin-bottom: 10px">
       <div style="width: min(360px, 100%)">
-        <input v-model="search" type="search" placeholder="按名字 / 控制码筛选" />
+        <input v-model="search" type="search" placeholder="按名字 / 控制码 / 版本筛选" />
       </div>
       <button title="刷新设备" @click="refresh">
         <RefreshCw :size="15" />
@@ -111,13 +124,14 @@ onMounted(refresh);
             <tr>
               <th>设备</th>
               <th style="width: 160px">控制码</th>
+              <th style="width: 110px">软件版本</th>
               <th style="width: 120px">最后登记</th>
               <th style="width: 130px"></th>
             </tr>
           </thead>
           <tbody>
             <tr v-if="!visibleDevices.length">
-              <td colspan="4" class="empty">
+              <td colspan="5" class="empty">
                 {{ state.devices.length ? '没有匹配的设备' : '还没有设备登记' }}
               </td>
             </tr>
@@ -157,6 +171,11 @@ onMounted(refresh);
                 <span v-if="osLabel(device.os)" class="os-chip">{{ osLabel(device.os) }}</span>
               </td>
               <td><span class="dev-code">{{ formatCode(device.control_code) }}</span></td>
+              <td>
+                <span class="dev-version" :class="{ unknown: !device.app_version }">
+                  {{ appVersionLabel(device.app_version) }}
+                </span>
+              </td>
               <td class="dev-time" :title="device.last_seen ? new Date(device.last_seen).toLocaleString() : ''">
                 {{ formatTime(device.last_seen) }}
               </td>

@@ -6,7 +6,7 @@ const { openDatabase } = require('./db');
 const { asyncRoutes } = require('./async-routes');
 
 // ---------- 配置 ----------
-const VERSION = '0.5.1';
+const VERSION = '0.5.2';
 const PORT = Number(process.env.PORT || 8080);
 const AUTH_USERNAME = process.env.AUTH_USERNAME;
 const AUTH_PASSWORD = process.env.AUTH_PASSWORD;
@@ -203,12 +203,13 @@ async function main() {
 
   // 设备注册/更新：收到明文 pairing_code，加密后落库
   routes.post('/device/register', authMiddleware, async (req, res) => {
-    const { device_uuid, device_name, control_code, pairing_code, os } = req.body || {};
+    const { device_uuid, device_name, control_code, pairing_code, os, app_version } = req.body || {};
     if (!device_uuid || !control_code || !pairing_code) {
       return res.status(400).json({ error: 'device_uuid / control_code / pairing_code required' });
     }
     // 平台只是个提示（决定列表里哪些连接方式可用），不校验具体取值，只收干净的短字符串
     const platform = String(os || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+    const appVersion = String(app_version ?? '').trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 64);
     const encrypted = encryptPairingCode(pairing_code);
     const now = Date.now();
     // 先删掉这台设备留下的旧记录（换了 uuid 的那几条），再写自己这一条
@@ -221,19 +222,27 @@ async function main() {
       });
       await tx.run(`
         INSERT INTO ${T.devices}
-          (device_uuid, device_name, control_code, pairing_code, last_seen, os)
-        VALUES (?, ?, ?, ?, ?, ?) AS new
+          (device_uuid, device_name, control_code, pairing_code, last_seen, os, app_version)
+        VALUES (?, ?, ?, ?, ?, ?, ?) AS new
         ON DUPLICATE KEY UPDATE
           device_name  = new.device_name,
           control_code = new.control_code,
           pairing_code = new.pairing_code,
           last_seen    = new.last_seen,
-          os           = new.os
-      `, [device_uuid, device_name || '', control_code, encrypted, now, platform]);
+          os           = new.os,
+          app_version  = IF(new.app_version = '', ${T.devices}.app_version, new.app_version)
+      `, [device_uuid, device_name || '', control_code, encrypted, now, platform, appVersion]);
       return deduped;
     });
     // 日志只记 uuid 和控制码，绝不打印配对码
-    console.log('[device] register', device_uuid, control_code, platform || '(no os)', removed ? `(dedupe -${removed})` : '');
+    console.log(
+      '[device] register',
+      device_uuid,
+      control_code,
+      platform || '(no os)',
+      appVersion ? `v${appVersion}` : '(no app_version)',
+      removed ? `(dedupe -${removed})` : '',
+    );
     res.json({ ok: true, deduped: removed });
   });
 
@@ -254,7 +263,7 @@ async function main() {
   // 可被控端还在跑、照样连得上）。连不上就等对方上线，这件事中转服务器自己会处理。
   routes.get('/device/list', authMiddleware, async (req, res) => {
     const rows = await db.all(`
-      SELECT device_uuid, device_name, control_code, last_seen, remark, os
+      SELECT device_uuid, device_name, control_code, last_seen, remark, os, app_version
       FROM ${T.devices} ORDER BY device_name
     `);
     res.json(rows.map((r) => ({
@@ -264,6 +273,7 @@ async function main() {
       last_seen: Number(r.last_seen),
       remark: r.remark || '',
       os: r.os || '',
+      app_version: r.app_version || '',
     })));
   });
 

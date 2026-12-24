@@ -209,10 +209,11 @@ async function main() {
           last_seen: Number(row.last_seen || 0),
           remark: String(cols.has('remark') ? row.remark || '' : ''),
           os: String(cols.has('os') ? row.os || '' : ''),
+          app_version: String(cols.has('app_version') ? row.app_version || '' : ''),
         }));
         await insertRows(tx, T.devices, [
           'device_uuid', 'device_name', 'control_code', 'pairing_code',
-          'last_seen', 'remark', 'os',
+          'last_seen', 'remark', 'os', 'app_version',
         ], rows);
       }
 

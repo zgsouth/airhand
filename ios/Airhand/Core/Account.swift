@@ -78,8 +78,23 @@ enum AccountAPI {
     }
 
     /// 把本机登记到账号。配对码在服务器上加密保存，只有 /device/credential 取得回来
-    static func register(base: String, token: String, uuid: String, name: String, code: String, pairing: String) async throws {
-        let body: JSON = ["device_uuid": uuid, "device_name": name, "control_code": code, "pairing_code": pairing]
+    static func register(
+        base: String,
+        token: String,
+        uuid: String,
+        name: String,
+        code: String,
+        pairing: String,
+        version: String
+    ) async throws {
+        let body: JSON = [
+            "device_uuid": uuid,
+            "device_name": name,
+            "control_code": code,
+            "pairing_code": pairing,
+            "os": "ios",
+            "app_version": version,
+        ]
         _ = try await call(base, "/device/register", method: "POST", body: body, token: token)
     }
 
@@ -354,7 +369,8 @@ final class Account {
                 save()
             }
             try await AccountAPI.register(base: l.base, token: l.token, uuid: login.uuid,
-                                         name: AppModel.deviceName(AppModel.shared.settings), code: code, pairing: pairing)
+                                         name: AppModel.deviceName(AppModel.shared.settings), code: code, pairing: pairing,
+                                         version: AppModel.version)
             selfState = .registered
         } catch AccountError.unauthorized {
             // 同上：只提示，不自动退出登录

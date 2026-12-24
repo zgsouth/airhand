@@ -73,6 +73,7 @@ object AccountApi {
         name: String,
         controlCode: String,
         pairingCode: String,
+        version: String,
     ): Unit = withContext(Dispatchers.IO) {
         call(
             base,
@@ -83,7 +84,9 @@ object AccountApi {
                 .put("device_uuid", uuid)
                 .put("device_name", name)
                 .put("control_code", controlCode)
-                .put("pairing_code", pairingCode),
+                .put("pairing_code", pairingCode)
+                .put("os", "android")
+                .put("app_version", version),
         )
         Unit
     }

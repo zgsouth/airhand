@@ -146,6 +146,8 @@ export interface AccountDevice {
    * 空 / 缺省 = 老版本登记时没报平台，界面不做限制，连了不合适再报错
    */
   os?: string;
+  /** 这台设备登记时所用客户端的软件版本 */
+  app_version?: string;
 }
 
 /** 登录：成功就把 token 和用户名记下来（之后 api 带 Bearer），并让 Rust 那边也存一份 */
@@ -240,6 +242,8 @@ export async function registerSelf(d: {
   pairingCode: string;
   /** 本机平台（windows / macos / linux），设备列表拿它决定能开哪些连接方式 */
   os: string;
+  /** 当前客户端版本，管理台设备列表会展示 */
+  appVersion: string;
 }): Promise<void> {
   await call<{ ok: boolean }>("/device/register", {
     method: "POST",
@@ -249,6 +253,7 @@ export async function registerSelf(d: {
       control_code: d.controlCode,
       pairing_code: d.pairingCode,
       os: d.os,
+      app_version: d.appVersion,
     },
   });
 }

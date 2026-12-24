@@ -4,7 +4,7 @@
 #   docker compose -f docker-compose.yaml up -d
 # 需要两个镜像（本仓库自己构建，不是 ghcr 上的上游镜像）：
 #   docker build -f server/Dockerfile -t airhand-server:0.5.7 .
-#   docker build -t account-api:0.5.1 ./account-api
+#   docker build -t account-api:0.5.2 ./account-api
 #
 # 目录结构（都在本文件旁边）：
 #   data/           中转服务器的自签证书 + SQLite（固定控制码）。**不能删**
@@ -35,7 +35,7 @@ services:
   # ===== 账号服务 + 更新服务：HTTP，客户端和管理台都连它 =====
   # 管理台：http://<NAS>:8080/（登录后切「设备管理 / 发布管理 / 更新策略 / 软件管理」）
   account-api:
-    image: account-api:0.5.1
+    image: account-api:0.5.2
     container_name: account-api
     restart: unless-stopped
     ports:

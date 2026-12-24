@@ -1,6 +1,7 @@
 package app.airhand.android.core
 
 import app.airhand.android.AirhandApp
+import app.airhand.android.BuildConfig
 import app.airhand.android.data.AccountSession
 import app.airhand.android.data.AccountStore
 import app.airhand.android.data.Pairing
@@ -139,6 +140,7 @@ object AccountManager {
                 name = app.settings.deviceName(),
                 controlCode = text,
                 pairingCode = pairing.code,
+                version = BuildConfig.VERSION_NAME,
             )
             registeredPaused = text
             _state.value = _state.value.copy(self = "ok")

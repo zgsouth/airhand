@@ -24,7 +24,7 @@ or the end-to-end encryption: sessions stay encrypted between the two devices an
 | Endpoint | Purpose |
 |---|---|
 | `POST /auth/login` | fixed account → a token that never expires |
-| `POST /device/register` | a host registers its control code and pairing code (upsert) |
+| `POST /device/register` | a host registers its control code, pairing code, platform, and client version (upsert) |
 | `POST /device/heartbeat` | keep-alive; 90 s without one means offline |
 | `GET /device/list` | devices on the account (never includes pairing codes) |
 | `GET /device/credential` | fetch one device's pairing code on demand |

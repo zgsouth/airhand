@@ -408,6 +408,17 @@ tbody tr:hover {
   white-space: nowrap;
 }
 
+.dev-version {
+  color: #3d4d64;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.dev-version.unknown {
+  color: var(--faint);
+  font-family: inherit;
+}
+
 .ops {
   text-align: right;
   white-space: nowrap;

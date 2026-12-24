@@ -25,7 +25,7 @@ Airhand 原本是**控制码驱动**的：被控端连上中转服务器后拿�
 | 接口 | 用途 |
 |---|---|
 | `POST /auth/login` | 固定账号密码 → 永不过期的 token |
-| `POST /device/register` | 被控端登记自己的控制码和配对码（upsert） |
+| `POST /device/register` | 被控端登记自己的控制码、配对码、平台和客户端版本（upsert） |
 | `POST /device/heartbeat` | 心跳，90 秒没有就算离线 |
 | `GET /device/list` | 同账号的设备（不含配对码） |
 | `GET /device/credential` | 按需取某台的配对码 |
@@ -149,7 +149,7 @@ account-api ── release_apps + releases 表（app / platform / channel / vers
 
 - **一个登录入口**，用户名 / 密码就是 account-api 的 `AUTH_USERNAME` / `AUTH_PASSWORD`（在 docker-compose 里配）；
 - 登录后顶部五个标签页：
-  - **设备管理**：同账号登记过的设备（名字、备注名、控制码、最后登记时间），可以改备注名、复制控制码、删除记录
+  - **设备管理**：同账号登记过的设备（名字、备注名、平台、软件版本、控制码、最后登记时间），可以改备注名、复制控制码、删除记录
     （那台电脑还活着的话，下一次 45 秒心跳会把它重新登记回来）；
   - **通知下发**：填写标题和正文，发给全部桌面设备或指定桌面设备，并查看待接收 / 已送达 / 已确认数量；
   - **发布管理**：每个软件一个 tab（内置 Airhand、CutUtils 和右键助手），再上传当前应用的安装包 → 填版本和说明 → 发布 / 撤回 / 删除；各应用的版本、上传凭证互相隔离；
@@ -187,7 +187,7 @@ macOS 可以直接用构建脚本发布：`./scripts/build-macos.sh` 打完 dmg 
 
 自动发布需要配置的东西：
 
-1. **account-api 要升级到 0.5.1 或更新的镜像**（MySQL 存储 + Vue 3 管理台；旧 SQLite 数据可用 `node migrate-sqlite.js /data/account.db` 导入）；
+1. **account-api 要升级到 0.5.2 或更新的镜像**（MySQL 存储 + Vue 3 管理台 + 设备软件版本展示；旧 SQLite 数据可用 `node migrate-sqlite.js /data/account.db` 导入）；
 2. **在管理台「发布管理」选中对应应用，再在对应平台创建上传凭证**，选好有效期（1 / 7 / 30 / 90 / 365 天），复制凭证（`ahr_` 开头）；
    凭证绑定当前应用和平台：过期或删掉后上传立即被拒绝（401），拿去发布其他应用或其他平台也会被拒绝（403）；发布凭证不能拿去传软件；
    如果还要把同一个 dmg 同步到「软件管理」，再到「软件管理 → 上传凭证」创建一个 `aha_` 开头的凭证；

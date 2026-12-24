@@ -121,6 +121,7 @@ async function createSchema(db) {
       last_seen    BIGINT NOT NULL DEFAULT 0,
       remark       VARCHAR(255) NOT NULL DEFAULT '',
       os           VARCHAR(32) NOT NULL DEFAULT '',
+      app_version  VARCHAR(64) NOT NULL DEFAULT '',
       PRIMARY KEY (device_uuid),
       KEY idx_airhand_devices_control_code (control_code)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
@@ -240,6 +241,25 @@ async function createSchema(db) {
   ];
 
   for (const sql of statements) await db.exec(sql);
+
+  const table = `${db.config.prefix}devices`;
+  const column = await db.get(`
+    SELECT COUNT(*) AS count
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = ?
+      AND COLUMN_NAME = 'app_version'
+  `, [table]);
+  if (Number(column?.count || 0) > 0) return;
+  try {
+    await db.exec(`
+      ALTER TABLE ${db.tables.devices}
+      ADD COLUMN app_version VARCHAR(64) NOT NULL DEFAULT '' AFTER os
+    `);
+  } catch (error) {
+    // 两个实例同时启动时，另一个实例可能已经补上这一列。
+    if (error?.code !== 'ER_DUP_FIELDNAME') throw error;
+  }
 }
 
 async function openDatabase(overrides = {}) {
