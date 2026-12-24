@@ -1,11 +1,11 @@
 // 自研 macOS 软件管理：托管自己的软件安装包，生成可分享的下载页/下载直链。
 //
-// 和 Airhand 更新机制（releases.js）互不相干，只是共用同一个 account-api、同一份 SQLite 和 /data 卷：
+// 和 Airhand 更新机制（releases.js）互不相干，只是共用同一个 account-api、同一个 MySQL 和 /data 卷：
 //   * 一份软件一条 apps 记录（名称、slug、简介、详细介绍、官网），可以挂多个版本的安装包（app_files）；
 //     description 存 Markdown，公开下载页渲染成 HTML（支持标题/列表/代码块/图片，图片可用 base64 data URL）；
 //   * 管理台「软件管理」里上传 / 编辑 / 删除，上传时相同 slug（或同名）会更新简介并追加版本；
 //   * POST /apps/upload 是给脚本直接调的上传接口：multipart 一次带上所有信息，和 macOS 发布接口一样
-//     只允许 192.168.* 局域网来源、不需要登录，但必须带管理台「软件管理」里创建的上传凭证
+//     不限制来源地址、不需要登录，但必须带管理台「软件管理」里创建的上传凭证
 //     （请求头 Authorization: Bearer <凭证>，或 X-Upload-Token）；
 //   * 公开下载页 GET /app/:slug（HTML），下载直链 GET /app/:slug/download（最新版）或
 //     /app/:slug/download/:fileId（指定版本），支持 Range；JSON 列表 GET /apps、GET /apps/:slug。
@@ -45,14 +45,6 @@ function sha256File(file) {
       .on('end', () => resolve(h.digest('hex')))
       .on('error', reject);
   });
-}
-
-/** 只允许 192.168.* 局域网直连（和 releases.js 的 macOS 发布接口同一规则，不看 X-Forwarded-For） */
-function isLan192(addr) {
-  const m = String(addr || '').match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/i);
-  if (!m) return false;
-  const o = m.slice(1).map(Number);
-  return o.every((n) => n >= 0 && n <= 255) && o[0] === 192 && o[1] === 168;
 }
 
 /** slug：小写字母、数字、- 和 _，转成 URL 里能直接用的短横线形式 */
@@ -97,41 +89,14 @@ function fmtDate(ms) {
 /**
  * 注册软件管理相关路由。
  * @param {import('express').Express} app
- * @param {{ db: import('better-sqlite3').Database, authMiddleware: Function }} deps
+ * @param {{ db: import('./db').Database, authMiddleware: Function }} deps
  */
-module.exports = function registerApps(app, { db, authMiddleware, requireUploadToken }) {
+module.exports = async function registerApps(app, { db, authMiddleware, requireUploadToken }) {
+  const T = db.tables;
   const dir = process.env.APPS_DIR || '/data/apps';
   fs.mkdirSync(dir, { recursive: true });
   const staging = path.join(dir, '.staging');
   fs.mkdirSync(staging, { recursive: true });
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS apps (
-      id          INTEGER PRIMARY KEY AUTOINCREMENT,
-      slug        TEXT NOT NULL UNIQUE,
-      name        TEXT NOT NULL,
-      summary     TEXT NOT NULL DEFAULT '',
-      description TEXT NOT NULL DEFAULT '',
-      homepage    TEXT NOT NULL DEFAULT '',
-      created_at  INTEGER NOT NULL,
-      updated_at  INTEGER NOT NULL
-    );
-  `);
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS app_files (
-      id         INTEGER PRIMARY KEY AUTOINCREMENT,
-      app_id     INTEGER NOT NULL,
-      version    TEXT NOT NULL DEFAULT '',
-      filename   TEXT NOT NULL,
-      stored     TEXT NOT NULL,
-      size       INTEGER NOT NULL,
-      sha256     TEXT NOT NULL,
-      notes      TEXT NOT NULL DEFAULT '',
-      downloads  INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL
-    );
-  `);
-  db.exec('CREATE INDEX IF NOT EXISTS app_files_app ON app_files (app_id, created_at DESC, id DESC)');
 
   const upload = multer({
     storage: multer.diskStorage({ destination: staging }),
@@ -158,11 +123,14 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
     };
   };
 
-  const appFiles = (appId) =>
-    db.prepare('SELECT * FROM app_files WHERE app_id = ? ORDER BY created_at DESC, id DESC').all(appId);
+  const appFiles = (appId) => db.all(
+    `SELECT * FROM ${T.app_files}
+     WHERE app_id = ? ORDER BY created_at DESC, id DESC`,
+    [appId],
+  );
 
-  const appJson = (row, origin) => {
-    const files = appFiles(row.id);
+  const appJson = async (row, origin) => {
+    const files = await appFiles(row.id);
     const latest = files[0] || null;
     const pagePath = `/app/${encodeURIComponent(row.slug)}`;
     const latestPath = latest ? `${pagePath}/download` : null;
@@ -187,12 +155,15 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
   };
 
   // 管理台用：额外带上服务端渲染好的 Markdown HTML，列表里直接展示完整预览（和下载页同一套渲染/过滤规则）
-  const adminJson = (row, origin) => ({
-    ...appJson(row, origin),
+  const adminJson = async (row, origin) => ({
+    ...(await appJson(row, origin)),
     description_html: md.render(row.description || ''),
   });
 
-  const findApp = (where, value) => db.prepare(`SELECT * FROM apps WHERE ${where} = ?`).get(value);
+  const findApp = (where, value) => db.get(
+    `SELECT * FROM ${T.apps} WHERE ${where} = ?`,
+    [value],
+  );
 
   /** 校验/修正 slug：用户填了就用它（必须能清洗出字符），没填按名称自动生成 */
   function resolveSlug(raw, name) {
@@ -225,16 +196,14 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
       if (!slugRes.ok) return res.status(400).json({ error: slugRes.error });
       const slug = slugRes.slug;
 
-      let row = findApp('slug', slug);
+      let row = await findApp('slug', slug);
       const now = Date.now();
       if (!row) {
         if (!nameInput) return res.status(400).json({ error: '新软件必须填 name（软件名称）' });
-        const info = db
-          .prepare(
-            `INSERT INTO apps (slug, name, summary, description, homepage, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
+        const info = await db.run(
+          `INSERT INTO ${T.apps} (slug, name, summary, description, homepage, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
             slug,
             nameInput,
             String(body.summary ?? '').slice(0, 500),
@@ -242,8 +211,9 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
             safeHomepage(body.homepage),
             now,
             now,
-          );
-        row = findApp('id', Number(info.lastInsertRowid));
+          ],
+        );
+        row = await findApp('id', info.insertId);
       } else {
         // 同一 slug 再传：JSON 里的字段传了才改，没传的保持原样；name 为空也保留原名
         const next = {
@@ -253,15 +223,20 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
           homepage: has('homepage') ? safeHomepage(body.homepage) : row.homepage,
           updated_at: now,
         };
-        db.prepare('UPDATE apps SET name = ?, summary = ?, description = ?, homepage = ?, updated_at = ? WHERE id = ?').run(
-          next.name,
-          next.summary,
-          next.description,
-          next.homepage,
-          next.updated_at,
-          row.id,
+        await db.run(
+          `UPDATE ${T.apps}
+           SET name = ?, summary = ?, description = ?, homepage = ?, updated_at = ?
+           WHERE id = ?`,
+          [
+            next.name,
+            next.summary,
+            next.description,
+            next.homepage,
+            next.updated_at,
+            row.id,
+          ],
         );
-        row = findApp('id', row.id);
+        row = await findApp('id', row.id);
       }
 
       const version = String(body.version || '').trim().replace(/^v/i, '').slice(0, 64);
@@ -271,28 +246,38 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
 
       // 同一软件 + 同一版本号已经传过：替换旧记录和旧文件（改完东西没升版本号也能重传）
       const old = version
-        ? db.prepare('SELECT * FROM app_files WHERE app_id = ? AND version = ? ORDER BY id LIMIT 1').get(row.id, version)
+        ? await db.get(
+          `SELECT * FROM ${T.app_files}
+           WHERE app_id = ? AND version = ? ORDER BY id LIMIT 1`,
+          [row.id, version],
+        )
         : null;
       let fileId;
       if (old) {
         fileId = old.id;
         const stored = `${fileId}-${filename.replace(/[^\w.\-]+/g, '_')}`.slice(0, 160);
         fs.renameSync(tmp, path.join(dir, stored));
+        await db.run(
+          `UPDATE ${T.app_files}
+           SET filename = ?, \`stored\` = ?, size = ?, sha256 = ?, notes = ?, created_at = ?
+           WHERE id = ?`,
+          [filename, stored, req.file.size, sha256, notes, now, fileId],
+        );
         if (old.stored && old.stored !== stored) pruneFile(old.stored);
-        db.prepare(
-          'UPDATE app_files SET filename = ?, stored = ?, size = ?, sha256 = ?, notes = ?, created_at = ? WHERE id = ?',
-        ).run(filename, stored, req.file.size, sha256, notes, now, fileId);
       } else {
-        const info = db
-          .prepare(
-            `INSERT INTO app_files (app_id, version, filename, stored, size, sha256, notes, created_at)
-             VALUES (?, ?, ?, '', ?, ?, ?, ?)`,
-          )
-          .run(row.id, version, filename, req.file.size, sha256, notes, now);
-        fileId = Number(info.lastInsertRowid);
+        const info = await db.run(
+          `INSERT INTO ${T.app_files}
+            (app_id, version, filename, \`stored\`, size, sha256, notes, created_at)
+           VALUES (?, ?, ?, '', ?, ?, ?, ?)`,
+          [row.id, version, filename, req.file.size, sha256, notes, now],
+        );
+        fileId = info.insertId;
         const stored = `${fileId}-${filename.replace(/[^\w.\-]+/g, '_')}`.slice(0, 160);
         fs.renameSync(tmp, path.join(dir, stored));
-        db.prepare('UPDATE app_files SET stored = ? WHERE id = ?').run(stored, fileId);
+        await db.run(
+          `UPDATE ${T.app_files} SET \`stored\` = ? WHERE id = ?`,
+          [stored, fileId],
+        );
       }
 
       console.log(
@@ -304,7 +289,7 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
         humanSize(req.file.size),
         sha256.slice(0, 12),
       );
-      res.json(appJson(findApp('id', row.id), originOf(req)));
+      res.json(await appJson(await findApp('id', row.id), originOf(req)));
     } catch (e) {
       console.error('[apps] 上传失败', e);
       if (!res.headersSent) res.status(500).json({ error: String(e.message || e) });
@@ -320,20 +305,25 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
   }
 
   // ---------- 公开接口：JSON ----------
-  app.get('/apps', (req, res) => {
-    const rows = db.prepare('SELECT * FROM apps ORDER BY updated_at DESC, id DESC').all();
+  app.get('/apps', async (req, res) => {
+    const rows = await db.all(
+      `SELECT * FROM ${T.apps} ORDER BY updated_at DESC, id DESC`,
+    );
     const origin = originOf(req);
-    res.json(rows.map((r) => appJson(r, origin)));
+    res.json(await Promise.all(rows.map((r) => appJson(r, origin))));
   });
 
-  app.get('/apps/:slug', (req, res) => {
-    const row = findApp('slug', cleanSlug(req.params.slug) || String(req.params.slug || ''));
+  app.get('/apps/:slug', async (req, res) => {
+    const row = await findApp(
+      'slug',
+      cleanSlug(req.params.slug) || String(req.params.slug || ''),
+    );
     if (!row) return res.status(404).json({ error: 'app not found' });
-    res.json(appJson(row, originOf(req)));
+    res.json(await appJson(row, originOf(req)));
   });
 
   // ---------- 公开接口：下载 ----------
-  function sendDownload(req, res, row, file) {
+  async function sendDownload(req, res, row, file) {
     if (!file) return res.status(404).json({ error: 'file not found' });
     const abs = path.join(dir, file.stored);
     if (!fs.existsSync(abs)) {
@@ -342,7 +332,10 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
     }
     const size = fs.statSync(abs).size;
     if (req.method === 'GET') {
-      db.prepare('UPDATE app_files SET downloads = downloads + 1 WHERE id = ?').run(file.id);
+      await db.run(
+        `UPDATE ${T.app_files} SET downloads = downloads + 1 WHERE id = ?`,
+        [file.id],
+      );
     }
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Content-Type', 'application/octet-stream');
@@ -373,36 +366,41 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
     fs.createReadStream(abs).pipe(res);
   }
 
-  app.get('/app/:slug/download', (req, res) => {
-    const row = findApp('slug', String(req.params.slug || ''));
+  app.get('/app/:slug/download', async (req, res) => {
+    const row = await findApp('slug', String(req.params.slug || ''));
     if (!row) return res.status(404).json({ error: 'app not found' });
-    const files = appFiles(row.id);
-    sendDownload(req, res, row, files[0]);
+    const files = await appFiles(row.id);
+    await sendDownload(req, res, row, files[0]);
   });
 
-  app.get('/app/:slug/download/:fileId', (req, res) => {
-    const row = findApp('slug', String(req.params.slug || ''));
+  app.get('/app/:slug/download/:fileId', async (req, res) => {
+    const row = await findApp('slug', String(req.params.slug || ''));
     if (!row) return res.status(404).json({ error: 'app not found' });
-    const file = db.prepare('SELECT * FROM app_files WHERE id = ? AND app_id = ?').get(Number(req.params.fileId), row.id);
-    sendDownload(req, res, row, file);
+    const file = await db.get(
+      `SELECT * FROM ${T.app_files} WHERE id = ? AND app_id = ?`,
+      [Number(req.params.fileId), row.id],
+    );
+    await sendDownload(req, res, row, file);
   });
 
   // ---------- 公开下载页（HTML） ----------
-  app.get('/app/:slug', (req, res) => {
-    const row = findApp('slug', String(req.params.slug || ''));
+  app.get('/app/:slug', async (req, res) => {
+    const row = await findApp('slug', String(req.params.slug || ''));
     if (!row) {
       res.status(404).type('html').send(`<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><title>未找到软件</title><body style="font:16px -apple-system,'Segoe UI','Microsoft YaHei',sans-serif;padding:48px;text-align:center;color:#1b2333"><h1>未找到这个软件</h1><p><a href="/apps">查看全部软件</a></p></body></html>`);
       return;
     }
     res.setHeader('Cache-Control', 'no-store');
-    res.type('html').send(renderPage(appJson(row, originOf(req))));
+    res.type('html').send(renderPage(await appJson(row, originOf(req))));
   });
 
   // ---------- 管理接口（Bearer 登录） ----------
-  app.get('/admin/apps', authMiddleware, (req, res) => {
-    const rows = db.prepare('SELECT * FROM apps ORDER BY updated_at DESC, id DESC').all();
+  app.get('/admin/apps', authMiddleware, async (req, res) => {
+    const rows = await db.all(
+      `SELECT * FROM ${T.apps} ORDER BY updated_at DESC, id DESC`,
+    );
     const origin = originOf(req);
-    res.json(rows.map((r) => adminJson(r, origin)));
+    res.json(await Promise.all(rows.map((r) => adminJson(r, origin))));
   });
 
   // 管理台上传：和脚本接口走同一套逻辑，不限制来源（已经过 Bearer 鉴权）
@@ -410,48 +408,53 @@ module.exports = function registerApps(app, { db, authMiddleware, requireUploadT
   // 同一版本号重传则替换旧安装包。
   app.post('/admin/apps', authMiddleware, upload.single('file'), receiveUpload);
 
-  app.delete('/admin/apps/:id', authMiddleware, (req, res) => {
+  app.delete('/admin/apps/:id', authMiddleware, async (req, res) => {
     const id = Number(req.params.id);
-    const row = findApp('id', id);
+    const row = await findApp('id', id);
     if (!row) return res.status(404).json({ error: 'app not found' });
-    const files = db.prepare('SELECT stored FROM app_files WHERE app_id = ?').all(id);
-    db.prepare('DELETE FROM app_files WHERE app_id = ?').run(id);
-    db.prepare('DELETE FROM apps WHERE id = ?').run(id);
+    const files = await db.transaction(async (tx) => {
+      const rows = await tx.all(
+        `SELECT \`stored\` FROM ${T.app_files} WHERE app_id = ?`,
+        [id],
+      );
+      await tx.run(`DELETE FROM ${T.app_files} WHERE app_id = ?`, [id]);
+      await tx.run(`DELETE FROM ${T.apps} WHERE id = ?`, [id]);
+      return rows;
+    });
     for (const f of files) pruneFile(f.stored);
     console.log('[apps] 删除软件', row.name, row.slug);
     res.json({ ok: true });
   });
 
-  app.delete('/admin/apps/:id/files/:fileId', authMiddleware, (req, res) => {
+  app.delete('/admin/apps/:id/files/:fileId', authMiddleware, async (req, res) => {
     const id = Number(req.params.id);
     const fileId = Number(req.params.fileId);
-    const row = findApp('id', id);
+    const row = await findApp('id', id);
     if (!row) return res.status(404).json({ error: 'app not found' });
-    const file = db.prepare('SELECT * FROM app_files WHERE id = ? AND app_id = ?').get(fileId, id);
+    const file = await db.get(
+      `SELECT * FROM ${T.app_files} WHERE id = ? AND app_id = ?`,
+      [fileId, id],
+    );
     if (!file) return res.status(404).json({ error: 'file not found' });
-    db.prepare('DELETE FROM app_files WHERE id = ?').run(fileId);
-    db.prepare('UPDATE apps SET updated_at = ? WHERE id = ?').run(Date.now(), id);
+    await db.transaction(async (tx) => {
+      await tx.run(`DELETE FROM ${T.app_files} WHERE id = ?`, [fileId]);
+      await tx.run(
+        `UPDATE ${T.apps} SET updated_at = ? WHERE id = ?`,
+        [Date.now(), id],
+      );
+    });
     pruneFile(file.stored);
     console.log('[apps] 删除版本', row.name, file.version || file.filename);
-    res.json(appJson(findApp('id', id), originOf(req)));
+    res.json(await appJson(await findApp('id', id), originOf(req)));
   });
 
   // ---------- 脚本上传接口：一次带上所有信息 ----------
-  // 和 macOS 发布接口一样：不登录（脚本里没有密码），两道校验：
-  //   1. 只允许 192.168.* 局域网直连；
-  //   2. 必须带管理台「软件管理」里创建的上传凭证：Authorization: Bearer <凭证>（或 X-Upload-Token）。
+  // 和 macOS 发布接口一样：不登录（脚本里没有密码），不限制来源地址，
+  // 必须带管理台「软件管理」里创建的上传凭证：Authorization: Bearer <凭证>（或 X-Upload-Token）。
   // multipart 字段：file（必填）、name、slug、version、summary、description、homepage、notes。
   // slug 相同会更新信息并追加版本；同一版本号重传则替换旧文件。
   app.post(
     '/apps/upload',
-    (req, res, next) => {
-      const addr = req.socket.remoteAddress || '';
-      if (!isLan192(addr)) {
-        console.warn('[apps] 拒绝非 192.168 地址的上传请求:', addr);
-        return res.status(403).json({ error: '这个接口只允许 192.168.* 局域网地址调用' });
-      }
-      next();
-    },
     requireUploadToken('apps'),
     upload.single('file'),
     receiveUpload,

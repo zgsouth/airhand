@@ -4,11 +4,12 @@
 #   docker compose -f docker-compose.yaml up -d
 # 需要两个镜像（本仓库自己构建，不是 ghcr 上的上游镜像）：
 #   docker build -f server/Dockerfile -t airhand-server:0.5.7 .
-#   docker build -t account-api:0.4.2 ./account-api
+#   docker build -t account-api:0.5.1 ./account-api
 #
 # 目录结构（都在本文件旁边）：
 #   data/           中转服务器的自签证书 + SQLite（固定控制码）。**不能删**
-#   account-data/   账号服务的 SQLite + releases/ 安装包 + apps/ 自研软件包。**备份额度要够，包越来越大**
+#   account-data/   账号服务的 releases/ 安装包 + apps/ 自研软件包。**备份额度要够，包越来越大**
+#   MySQL           账号设备、发布版本、通知、策略和上传凭证存在 DB_NAME 指定的数据库中
 #
 # Linux 宿主机上先把 UDP 缓冲区调大（容器里改不了，见 docs/deploy.zh-CN.md）：
 #   sudo sysctl -w net.core.rmem_max=8388608 net.core.wmem_max=8388608
@@ -34,13 +35,13 @@ services:
   # ===== 账号服务 + 更新服务：HTTP，客户端和管理台都连它 =====
   # 管理台：http://<NAS>:8080/（登录后切「设备管理 / 发布管理 / 更新策略 / 软件管理」）
   account-api:
-    image: account-api:0.4.2
+    image: account-api:0.5.1
     container_name: account-api
     restart: unless-stopped
     ports:
       - "8080:8080"           # 内网 HTTP；冲突就改成 "18080:8080"，客户端地址跟着改
     volumes:
-      # SQLite（account.db）+ 安装包（releases/）。整体备份这个目录
+      # 安装包（releases/）和自研软件包（apps/）。MySQL 数据需单独备份
       - ./account-data:/data
     environment:
       # ---- 管理台和客户端登录用的同一个账号，改这里就生效 ----
@@ -50,10 +51,17 @@ services:
       # node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
       TOKEN_SECRET: ${TOKEN_SECRET:?TOKEN_SECRET is required}
       DEVICE_SECRET: ${DEVICE_SECRET:?DEVICE_SECRET is required}
-      DB_PATH: /data/account.db
-      # 安装包目录（和 SQLite 同一个卷）
+      # ---- MySQL：表名统一加 airhand_ 前缀 ----
+      DB_HOST: ${DB_HOST:-192.168.110.176}
+      DB_PORT: ${DB_PORT:-34597}
+      DB_USER: ${DB_USER:-root}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      DB_NAME: ${DB_NAME:-unified_myapps}
+      DB_TABLE_PREFIX: ${DB_TABLE_PREFIX:-airhand_}
+      DB_CONNECTION_LIMIT: ${DB_CONNECTION_LIMIT:-10}
+      # 安装包目录
       RELEASES_DIR: /data/releases
-      # 自研 macOS 软件包目录（和 SQLite 同一个卷）
+      # 自研软件包目录
       APPS_DIR: /data/apps
       # 如果通过域名/反代访问，填完整地址，管理接口返回的下载链接会用它
       # PUBLIC_BASE_URL: https://airhand.example.com

@@ -19,7 +19,7 @@ or the end-to-end encryption: sessions stay encrypted between the two devices an
 
 ## Server
 
-`account-api/` (Node + SQLite). Endpoints and deployment are documented in its README:
+`account-api/` (Node + MySQL, Vue 3 admin console). Business tables use the `airhand_` prefix by default; installers stay under `/data/releases` and `/data/apps`. Endpoints and deployment are documented in its README:
 
 | Endpoint | Purpose |
 |---|---|

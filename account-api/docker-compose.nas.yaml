@@ -12,9 +12,9 @@
 #
 # 两个镜像要先在能构建的机器上做好（或在这台 NAS 的终端里构建），compose 只负责跑：
 #   docker build -f server/Dockerfile -t airhand-server:0.5.7 .
-#   docker build -t account-api:0.4.2 ./account-api
+#   docker build -t account-api:0.5.1 ./account-api
 # 构建机上做好后导出来，在 NAS 上导入：
-#   docker save airhand-server:0.5.7 account-api:0.4.2 -o airhand-images.tar
+#   docker save airhand-server:0.5.7 account-api:0.5.1 -o airhand-images.tar
 #   docker load -i airhand-images.tar
 
 version: "3.8"
@@ -41,14 +41,14 @@ services:
         max-file: "3"
 
   account-api:
-    image: account-api:0.4.2
+    image: account-api:0.5.1
     container_name: account-api
     restart: unless-stopped
     ports:
       # NAS 的 4434 → 容器的 8080。4434 被占用就换一个，客户端和管理台地址跟着改。
       - "4434:8080"
     volumes:
-      # account.db + releases/ 安装包 + apps/ 自研软件包。备份就是拷这个目录（和下面两个密钥一起备份）
+      # releases/ 安装包 + apps/ 自研软件包。MySQL 数据需单独备份
       - ./account-data:/data
     environment:
       # ---- 管理台 + 客户端登录：同一个账号 ----
@@ -58,10 +58,17 @@ services:
       TOKEN_SECRET: "zv8BY3E4isP7ZIe/+h9UsufwiPSipQlno908d3vyCBk="
       # ---- 配对码加密密钥，必须是 32 字节 base64；换掉会让已存的配对码全部解不开（所有设备要重新配对）----
       DEVICE_SECRET: "Fy57CEonDbr15kogwzGJCvzMtT2PgUYr8uaSWOxq7JI="
-      DB_PATH: "/data/account.db"
-      # 安装包目录（和 SQLite 同一个卷）
+      # ---- MySQL：下面 DB_PASSWORD 部署前请填真实密码，不要提交到公开仓库 ----
+      DB_HOST: "192.168.110.176"
+      DB_PORT: "34597"
+      DB_USER: "root"
+      DB_PASSWORD: "改成你的 MySQL 密码"
+      DB_NAME: "unified_myapps"
+      DB_TABLE_PREFIX: "airhand_"
+      DB_CONNECTION_LIMIT: "10"
+      # 安装包目录
       RELEASES_DIR: "/data/releases"
-      # 自研 macOS 软件包目录（和 SQLite 同一个卷）
+      # 自研软件包目录
       APPS_DIR: "/data/apps"
       # 通过域名/反代访问时填完整地址，管理接口返回的下载链接会用它
       # PUBLIC_BASE_URL: "https://airhand.example.com"

@@ -1,37 +1,39 @@
-# account-api 镜像
-#
-# 运行时只需要 node + better-sqlite3 的预编译二进制（prebuild-install 会从 GitHub 下 linux-x64 的 .node），
-# 所以镜像里不需要 python3/make/g++ 那一套工具链，构建快、体积小。
-#
-# 如果你的网络环境拿不到预编译包（构建报 node-gyp / prebuild-install 失败），
-# 把下面注释掉的三行打开，改成源码编译：
-#   RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
-#    && rm -rf /var/lib/apt/lists/*
-#   ENV npm_config_build_from_source=true
-# qemu 模拟下编译 better-sqlite3 会比较慢，几分钟到十几分钟属正常。
+# 管理台 Vue 3 构建阶段：只有静态资源进入运行镜像
+FROM node:24-bookworm-slim AS ui-builder
 
-FROM node:20-bookworm-slim
+WORKDIR /src
+ARG NPM_REGISTRY=https://registry.npmjs.org
+
+COPY package.json package-lock.json vite.config.mjs ./
+RUN npm config set registry "$NPM_REGISTRY" \
+ && npm ci --no-audit --no-fund
+
+COPY ui ./ui
+RUN npm run build:ui
+
+# 运行阶段：Node + MySQL 驱动，不含 SQLite 原生模块
+FROM node:24-bookworm-slim
 
 WORKDIR /app
 
 ENV NODE_ENV=production \
     PORT=8080 \
-    DB_PATH=/data/account.db \
     RELEASES_DIR=/data/releases \
     APPS_DIR=/data/apps \
     TZ=Asia/Shanghai
 
-# 国内网络慢时：--build-arg NPM_REGISTRY=https://registry.npmmirror.com
 ARG NPM_REGISTRY=https://registry.npmjs.org
 
-COPY package.json ./
+COPY package.json package-lock.json ./
 RUN npm config set registry "$NPM_REGISTRY" \
- && npm install --omit=dev --no-audit --no-fund \
+ && npm ci --omit=dev --no-audit --no-fund \
  && npm cache clean --force
 
-COPY server.js releases.js apps.js upload-tokens.js notifications.js admin.html ./
+COPY server.js db.js async-routes.js platforms.js \
+     releases.js apps.js upload-tokens.js notifications.js migrate-sqlite.js ./
+COPY --from=ui-builder /src/admin-dist ./admin-dist
 
-RUN mkdir -p /data /data/releases /data/apps
+RUN mkdir -p /data/releases /data/apps
 
 EXPOSE 8080
 

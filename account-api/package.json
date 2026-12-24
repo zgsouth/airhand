@@ -1,16 +1,24 @@
 {
   "name": "account-api",
-  "version": "0.4.2",
+  "version": "0.5.1",
   "private": true,
   "main": "server.js",
   "scripts": {
+    "build:ui": "vite build --config vite.config.mjs",
     "start": "node server.js",
-    "test": "node --test"
+    "test": "npm run build:ui && node --test",
+    "test:api": "node --test"
   },
   "dependencies": {
-    "better-sqlite3": "^11.3.0",
     "express": "^4.19.2",
     "markdown-it": "^14.3.4",
-    "multer": "^2.0.2"
+    "multer": "^2.0.2",
+    "mysql2": "^3.27.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.2",
+    "lucide-vue-next": "^0.468.0",
+    "vite": "^7.3.8",
+    "vue": "^3.5.48"
   }
 }

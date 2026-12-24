@@ -24,7 +24,7 @@
 #   AIRHAND_RELEASE_CHANNEL 发布通道：stable（默认）/ beta
 #   AIRHAND_RELEASE_NOTES   更新说明
 #   AIRHAND_RELEASE_MANDATORY 1 = 强制更新（默认 0）
-#   AIRHAND_RELEASE_TOKEN   上传凭证（管理台「发布管理 → 上传凭证」创建，带有效期）；
+#   AIRHAND_RELEASE_TOKEN   上传凭证（管理台「发布管理」选 Airhand + macOS 创建，带有效期）；
 #                           不设就跳过自动上传，仍可 --no-upload 显式跳过
 #   AIRHAND_APPS_TOKEN      软件上传凭证（管理台「软件管理 → 上传凭证」创建，aha_ 开头）；
 #                           不设只跳过软件管理同步，不影响发布管理上传
@@ -571,12 +571,12 @@ else
       2>"$ERR")"; then
     cat "$ERR" >&2
     rm -f "$RES" "$ERR"
-    die "上传失败：连不上 $AIRHAND_ACCOUNT_API（接口只允许 192.168.* 局域网地址调用，确认网络和地址）"
+    die "上传失败：连不上 $AIRHAND_ACCOUNT_API（确认地址、网络和反向代理）"
   fi
   if [ "$HTTP_CODE" != "200" ]; then
     warn "账号服务返回 HTTP $HTTP_CODE：$(cat "$RES")"
     if [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
-      warn "401/403 一般是上传凭证无效或已过期（到管理台「发布管理 → 上传凭证」重新创建），或者当前不是 192.168.* 局域网"
+      warn "401/403 一般是上传凭证无效、已过期或应用/平台不匹配（到管理台「发布管理 → 上传凭证」重新创建）"
     fi
     rm -f "$RES" "$ERR"
     die "发布 $VER 失败"
@@ -655,12 +655,12 @@ else
       2>"$ERR")"; then
     cat "$ERR" >&2
     rm -f "$RES" "$ERR"
-    die "上传失败：连不上 $AIRHAND_ACCOUNT_API（接口只允许 192.168.* 局域网地址调用，确认网络和地址）"
+    die "上传失败：连不上 $AIRHAND_ACCOUNT_API（确认地址、网络和反向代理）"
   fi
   if [ "$HTTP_CODE" != "200" ]; then
     warn "账号服务返回 HTTP $HTTP_CODE：$(cat "$RES")"
     if [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
-      warn "401/403 一般是软件上传凭证无效或已过期（到管理台「软件管理 → 上传凭证」重新创建），或者当前不是 192.168.* 局域网"
+      warn "401/403 一般是软件上传凭证无效或已过期（到管理台「软件管理 → 上传凭证」重新创建）"
     fi
     rm -f "$RES" "$ERR"
     die "同步 Airhand $VER 到软件管理失败"

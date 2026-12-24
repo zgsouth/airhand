@@ -5,4 +5,5 @@ account-data
 *.tar
 *.tar.gz
 .env
+admin-dist
 .DS_Store

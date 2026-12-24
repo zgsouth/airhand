@@ -1,58 +1,17 @@
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
-const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const fs = require('node:fs');
-const net = require('node:net');
-const os = require('node:os');
-const path = require('node:path');
 const test = require('node:test');
 const express = require('express');
-const Database = require('better-sqlite3');
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
-
-async function waitForServer(base, child, output) {
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`account-api exited early:\n${output.join('')}`);
-    try {
-      const res = await fetch(`${base}/healthz`, { signal: AbortSignal.timeout(500) });
-      if (res.ok) return;
-    } catch {
-      // Server is still starting.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error(`account-api did not start:\n${output.join('')}`);
-}
-
-async function request(base, route, { method = 'GET', token, body, form } = {}) {
-  const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-  let payload;
-  if (form) {
-    payload = form;
-  } else if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    payload = JSON.stringify(body);
-  }
-  const res = await fetch(base + route, { method, headers, body: payload });
-  const type = res.headers.get('content-type') || '';
-  const parsed = type.includes('application/json')
-    ? await res.json()
-    : Buffer.from(await res.arrayBuffer());
-  return { status: res.status, body: parsed, headers: res.headers };
-}
+const { openDatabase } = require('./db');
+const { asyncRoutes } = require('./async-routes');
+const {
+  dropTables,
+  makePrefix,
+  mysqlConfig,
+  mysqlConfigured,
+  request,
+  startAccountApi,
+} = require('./test-support');
 
 async function login(base) {
   const result = await request(base, '/auth/login', {
@@ -70,52 +29,20 @@ function upload(base, token, fields, filename, bytes) {
   return request(base, '/admin/releases', { method: 'POST', token, form });
 }
 
-async function startAccountApi(t, { dir, prepare } = {}) {
-  const root = dir || fs.mkdtempSync(path.join(os.tmpdir(), 'airhand-account-releases-'));
-  if (prepare) prepare(root);
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
-  const output = [];
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: __dirname,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      DB_PATH: path.join(root, 'account.db'),
-      RELEASES_DIR: path.join(root, 'releases'),
-      APPS_DIR: path.join(root, 'apps'),
-      AUTH_USERNAME: 'admin',
-      AUTH_PASSWORD: 'test-password',
-      TOKEN_SECRET: crypto.randomBytes(32).toString('hex'),
-      DEVICE_SECRET: crypto.randomBytes(32).toString('base64'),
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', (chunk) => output.push(chunk.toString()));
-  child.stderr.on('data', (chunk) => output.push(chunk.toString()));
-  t.after(async () => {
-    if (child.exitCode === null) {
-      child.kill('SIGTERM');
-      await once(child, 'exit');
-    }
-    fs.rmSync(root, { recursive: true, force: true });
-  });
-  await waitForServer(base, child, output);
-  return { base, root };
-}
-
-test('release apps isolate versions, policies, downloads and upload tokens', async (t) => {
-  const { base } = await startAccountApi(t);
+test('release apps isolate versions, policies, downloads and upload tokens', {
+  skip: !mysqlConfigured(),
+}, async (t) => {
+  const { base } = await startAccountApi(t, { tag: 'releases' });
   const token = await login(base);
 
   const adminPage = await request(base, '/admin');
   assert.equal(adminPage.status, 200);
-  assert.match(adminPage.body.toString(), /id="releaseApp"/);
-  assert.match(adminPage.body.toString(), /id="policyApp" class="app-tabs"/);
-  assert.ok(
-    adminPage.body.toString().indexOf('id="newReleaseAppName"')
-      < adminPage.body.toString().indexOf('id="releaseApp"'),
-  );
+  const adminHtml = adminPage.body.toString();
+  assert.match(adminHtml, /id="app"/);
+  const assetPath = adminHtml.match(/\/admin\/assets\/[^"]+\.js/)?.[0];
+  assert.ok(assetPath, 'admin HTML should reference the built Vue bundle');
+  const adminBundle = await request(base, assetPath);
+  assert.equal(adminBundle.status, 200);
 
   const publicApps = await request(base, '/release/apps');
   assert.equal(publicApps.status, 200);
@@ -150,13 +77,21 @@ test('release apps isolate versions, policies, downloads and upload tokens', asy
   assert.equal(rightmatePolicies.status, 200);
   assert.deepEqual(rightmatePolicies.body.map((row) => row.platform), ['macos']);
 
-  const unsupportedPlatform = await upload(base, token, {
+  const rightmateWindows = await upload(base, token, {
     app: 'rightmate',
     platform: 'windows',
     channel: 'stable',
     version: '1.1.1',
-  }, 'RightMate.exe', Buffer.from('wrong-platform'));
-  assert.equal(unsupportedPlatform.status, 400);
+  }, 'RightMate.exe', Buffer.from('rightmate-windows'));
+  assert.equal(rightmateWindows.status, 200);
+  assert.equal(rightmateWindows.body.platform, 'windows');
+  const rightmateAfter = await request(base, '/admin/release-apps', { token });
+  assert.deepEqual(
+    rightmateAfter.body.find((app) => app.slug === 'rightmate').platforms,
+    ['macos', 'windows'],
+  );
+  const rightmatePoliciesAfter = await request(base, '/admin/policy?app=rightmate', { token });
+  assert.deepEqual(rightmatePoliciesAfter.body.map((row) => row.platform), ['macos', 'windows']);
 
   const createdApp = await request(base, '/admin/release-apps', {
     method: 'POST',
@@ -298,24 +233,50 @@ test('release apps isolate versions, policies, downloads and upload tokens', asy
   const myToolToken = await request(base, '/admin/upload-tokens', {
     method: 'POST',
     token,
-    body: { scope: 'release', app: 'my-tool', name: 'MyTool CI', days: 30 },
+    body: { scope: 'release', app: 'my-tool', platform: 'macos', name: 'MyTool CI', days: 30 },
   });
   assert.equal(myToolToken.status, 200);
   assert.equal(myToolToken.body.app_slug, 'my-tool');
+  assert.equal(myToolToken.body.platform, 'macos');
   assert.match(myToolToken.body.token, /^ahr_/);
 
   const airhandToken = await request(base, '/admin/upload-tokens', {
     method: 'POST',
     token,
-    body: { scope: 'release', name: 'Airhand CI', days: 30 },
+    body: { scope: 'release', platform: 'macos', name: 'Airhand CI', days: 30 },
   });
   assert.equal(airhandToken.status, 200);
   assert.equal(airhandToken.body.app_slug, 'airhand');
+  assert.equal(airhandToken.body.platform, 'macos');
+
+  const anonymousPublish = await request(base, '/release/publish/my-tool/macos', {
+    method: 'POST',
+  });
+  assert.equal(anonymousPublish.status, 401);
+  const publishForm = new FormData();
+  publishForm.append('version', '1.0.1');
+  publishForm.append('channel', 'stable');
+  publishForm.append('notes', 'published from loopback');
+  publishForm.append('mandatory', '0');
+  publishForm.append('file', new Blob([Buffer.from('mytool-1.0.1')]), 'MyTool-1.0.1.dmg');
+  const publishedFromAnySource = await request(base, '/release/publish/my-tool/macos', {
+    method: 'POST',
+    token: myToolToken.body.token,
+    form: publishForm,
+  });
+  assert.equal(publishedFromAnySource.status, 200);
+  assert.equal(publishedFromAnySource.body.published, true);
+  assert.equal(publishedFromAnySource.body.version, '1.0.1');
+  const wrongPlatformPublish = await request(base, '/release/publish/my-tool/windows', {
+    method: 'POST',
+    token: myToolToken.body.token,
+  });
+  assert.equal(wrongPlatformPublish.status, 403);
 
   const missingAppToken = await request(base, '/admin/upload-tokens', {
     method: 'POST',
     token,
-    body: { scope: 'release', app: 'does-not-exist', days: 30 },
+    body: { scope: 'release', app: 'does-not-exist', platform: 'macos', days: 30 },
   });
   assert.equal(missingAppToken.status, 404);
 
@@ -349,7 +310,7 @@ test('release apps isolate versions, policies, downloads and upload tokens', asy
     { method: 'DELETE', token },
   );
   assert.equal(deletedApp.status, 200);
-  assert.equal(deletedApp.body.deleted_releases, 1);
+  assert.equal(deletedApp.body.deleted_releases, 2);
 
   const goneApp = await request(base, '/admin/releases?app=my-tool', { token });
   assert.equal(goneApp.status, 404);
@@ -358,37 +319,43 @@ test('release apps isolate versions, policies, downloads and upload tokens', asy
   assert.equal(airhandStillThere.body[0].app_slug, 'airhand');
 });
 
-test('release upload tokens are bound to their application', async (t) => {
-  const db = new Database(':memory:');
-  t.after(() => db.close());
+test('release upload tokens are bound to their application', {
+  skip: !mysqlConfigured(),
+}, async (t) => {
+  const prefix = makePrefix('tokens');
+  const db = await openDatabase({ ...mysqlConfig(), prefix });
+  t.after(async () => {
+    await db.close().catch(() => {});
+    await dropTables(prefix);
+  });
+  const T = db.tables;
   const now = Date.now();
-  db.exec(`
-    CREATE TABLE release_apps (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      slug TEXT NOT NULL UNIQUE,
-      name TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
-  `);
-  db.prepare('INSERT INTO release_apps (slug, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
-    .run('airhand', 'Airhand', now, now);
-  db.prepare('INSERT INTO release_apps (slug, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
-    .run('my-tool', 'My Tool', now, now);
+  for (const [slug, name] of [['airhand', 'Airhand'], ['my-tool', 'My Tool']]) {
+    await db.run(`
+      INSERT INTO ${T.release_apps}
+        (slug, name, summary, description, bundle_id, homepage, platforms,
+         default_platform, version_hint, created_at, updated_at)
+      VALUES (?, ?, '', '', '', '', 'windows', 'windows', '', ?, ?)
+    `, [slug, name, now, now]);
+  }
 
-  const app = express();
-  app.use(express.json());
+  const expressApp = express();
+  expressApp.use(express.json());
+  const app = asyncRoutes(expressApp);
   const allow = (req, res, next) => {
     req.auth = { username: 'admin', scope: 'admin' };
     next();
   };
-  const { requireUploadToken } = require('./upload-tokens')(app, { db, authMiddleware: allow });
+  const { requireUploadToken } = await require('./upload-tokens')(app, { db, authMiddleware: allow });
   app.post(
-    '/publish/:app',
-    requireUploadToken('release', { appSlug: (req) => req.params.app }),
+    '/publish/:app/:platform',
+    requireUploadToken('release', {
+      appSlug: (req) => req.params.app,
+      platform: (req) => req.params.platform,
+    }),
     (req, res) => res.json({ ok: true, app_slug: req.uploadToken.app_slug }),
   );
-  const server = app.listen(0, '127.0.0.1');
+  const server = expressApp.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -399,129 +366,21 @@ test('release upload tokens are bound to their application', async (t) => {
     return result.body.token;
   };
 
-  const myToolToken = await createToken({ scope: 'release', app: 'my-tool' });
-  const myToolPublish = await request(base, '/publish/my-tool', { method: 'POST', token: myToolToken });
+  const myToolToken = await createToken({ scope: 'release', app: 'my-tool', platform: 'macos' });
+  const myToolPublish = await request(base, '/publish/my-tool/macos', { method: 'POST', token: myToolToken });
   assert.equal(myToolPublish.status, 200);
-  const crossAppPublish = await request(base, '/publish/airhand', { method: 'POST', token: myToolToken });
+  const crossPlatformPublish = await request(base, '/publish/my-tool/windows', { method: 'POST', token: myToolToken });
+  assert.equal(crossPlatformPublish.status, 403);
+  const crossAppPublish = await request(base, '/publish/airhand/macos', { method: 'POST', token: myToolToken });
   assert.equal(crossAppPublish.status, 403);
 
-  const airhandToken = await createToken({ scope: 'release' });
-  const airhandPublish = await request(base, '/publish/airhand', { method: 'POST', token: airhandToken });
+  const airhandToken = await createToken({ scope: 'release', platform: 'macos' });
+  const airhandPublish = await request(base, '/publish/airhand/macos', { method: 'POST', token: airhandToken });
   assert.equal(airhandPublish.status, 200);
-  const crossAppPublish2 = await request(base, '/publish/my-tool', { method: 'POST', token: airhandToken });
+  const crossAppPublish2 = await request(base, '/publish/my-tool/macos', { method: 'POST', token: airhandToken });
   assert.equal(crossAppPublish2.status, 403);
 
   const appsToken = await createToken({ scope: 'apps' });
-  const wrongScope = await request(base, '/publish/my-tool', { method: 'POST', token: appsToken });
+  const wrongScope = await request(base, '/publish/my-tool/macos', { method: 'POST', token: appsToken });
   assert.equal(wrongScope.status, 403);
-});
-
-test('legacy Airhand releases, policies and upload tokens migrate into the default app', async (t) => {
-  const { base } = await startAccountApi(t, {
-    prepare(root) {
-      const db = new Database(path.join(root, 'account.db'));
-      db.exec(`
-        CREATE TABLE releases (
-          id           INTEGER PRIMARY KEY AUTOINCREMENT,
-          platform     TEXT NOT NULL,
-          channel      TEXT NOT NULL DEFAULT 'stable',
-          version      TEXT NOT NULL,
-          build        INTEGER NOT NULL,
-          filename     TEXT NOT NULL,
-          stored       TEXT NOT NULL,
-          size         INTEGER NOT NULL,
-          sha256       TEXT NOT NULL,
-          notes        TEXT NOT NULL DEFAULT '',
-          mandatory    INTEGER NOT NULL DEFAULT 0,
-          published    INTEGER NOT NULL DEFAULT 0,
-          created_at   INTEGER NOT NULL,
-          published_at INTEGER
-        );
-        CREATE UNIQUE INDEX releases_platform_version
-          ON releases (platform, channel, version);
-        CREATE TABLE release_policy (
-          platform       TEXT PRIMARY KEY,
-          auto_check     INTEGER NOT NULL DEFAULT 1,
-          interval_hours INTEGER NOT NULL DEFAULT 6,
-          min_version    TEXT NOT NULL DEFAULT '',
-          updated_at     INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE TABLE upload_tokens (
-          id           INTEGER PRIMARY KEY AUTOINCREMENT,
-          name         TEXT NOT NULL,
-          scope        TEXT NOT NULL,
-          token        TEXT NOT NULL UNIQUE,
-          expires_at   INTEGER NOT NULL,
-          created_at   INTEGER NOT NULL,
-          last_used_at INTEGER,
-          used_count   INTEGER NOT NULL DEFAULT 0
-        );
-      `);
-      const releasesDir = path.join(root, 'releases');
-      fs.mkdirSync(releasesDir, { recursive: true });
-      const data = Buffer.from('legacy-airhand-1.2.0');
-      fs.writeFileSync(path.join(releasesDir, '7-Airhand-1.2.0.dmg'), data);
-      const now = Date.now();
-      db.prepare(`
-        INSERT INTO releases
-          (id, platform, channel, version, build, filename, stored, size, sha256, notes, mandatory, published, created_at, published_at)
-        VALUES (7, 'macos', 'stable', '1.2.0', 1020099, 'Airhand-1.2.0.dmg', '7-Airhand-1.2.0.dmg', ?, ?, 'legacy', 0, 1, ?, ?)
-      `).run(
-        data.length,
-        crypto.createHash('sha256').update(data).digest('hex'),
-        now,
-        now,
-      );
-      db.prepare(`
-        INSERT INTO release_policy (platform, auto_check, interval_hours, min_version, updated_at)
-        VALUES ('macos', 0, 6, '1.2.0', ?)
-      `).run(now);
-      db.prepare(`
-        INSERT INTO upload_tokens (name, scope, token, expires_at, created_at)
-        VALUES ('legacy token', 'release', 'ahr_legacy_token', ?, ?)
-      `).run(now + 86_400_000, now);
-      db.close();
-    },
-  });
-
-  const token = await login(base);
-  const apps = await request(base, '/admin/release-apps', { token });
-  assert.equal(apps.status, 200);
-  assert.equal(apps.body[0].slug, 'airhand');
-  assert.equal(apps.body[0].release_count, 1);
-  assert.ok(apps.body.some((app) => app.slug === 'cututils'));
-  assert.ok(apps.body.some((app) => app.slug === 'rightmate'));
-
-  const check = await request(
-    base,
-    '/release/check?platform=macos&channel=stable&current=1.1.0',
-  );
-  assert.equal(check.status, 200);
-  assert.equal(check.body.release.id, 7);
-  assert.equal(check.body.release.app_slug, 'airhand');
-  assert.equal(check.body.policy.auto_check, false);
-  assert.equal(check.body.policy.min_version, '1.2.0');
-  assert.equal(check.body.force, true);
-
-  const tokens = await request(base, '/admin/upload-tokens?scope=release&app=airhand', { token });
-  assert.equal(tokens.status, 200);
-  assert.equal(tokens.body.length, 1);
-  assert.equal(tokens.body[0].token, 'ahr_legacy_token');
-  assert.equal(tokens.body[0].app_slug, 'airhand');
-
-  const createdApp = await request(base, '/admin/release-apps', {
-    method: 'POST',
-    token,
-    body: { name: 'My Tool', slug: 'my-tool' },
-  });
-  assert.equal(createdApp.status, 200);
-
-  const sameVersion = await upload(base, token, {
-    app: 'my-tool',
-    platform: 'macos',
-    channel: 'stable',
-    version: '1.2.0',
-  }, 'MyTool-1.2.0.dmg', Buffer.from('mytool-1.2.0'));
-  assert.equal(sameVersion.status, 200);
-  assert.equal(sameVersion.body.app_slug, 'my-tool');
 });

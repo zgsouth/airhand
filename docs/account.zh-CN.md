@@ -19,7 +19,8 @@ Airhand 原本是**控制码驱动**的：被控端连上中转服务器后拿�
 
 ## 服务器
 
-用 `account-api/`（Node + SQLite）自己部署，接口和部署方式见那里的 README。要点：
+用 `account-api/`（Node + MySQL，管理台为 Vue 3）自己部署，接口和部署方式见那里的 README。MySQL 表名默认全部以
+`airhand_` 开头，安装包仍保存在 `/data/releases`、`/data/apps`。要点：
 
 | 接口 | 用途 |
 |---|---|
@@ -177,19 +178,21 @@ account-api ── release_apps + releases 表（app / platform / channel / vers
 
 macOS 可以直接用构建脚本发布：`./scripts/build-macos.sh` 打完 dmg 后会调用
 `POST /release/publish/macos` 上传并立即发布（版本号取 `tauri.conf.json`；同一版本重传会覆盖旧包）。
-这个接口不需要登录，但服务端只接受来自 `192.168.*` 局域网地址的请求（其它来源返回 403）。
+这个接口不需要登录，不限制来源地址，但必须带绑定 Airhand + macOS 的上传凭证；任何来源缺少凭证都返回 401。
 
-其他应用使用通用发布接口 `POST /release/publish/<app>/<platform>`。每个应用必须使用绑定到自己的
-`ahr_` 发布凭证；跨应用发布会被拒绝（403）。不同应用可以有相同的平台、通道和版本号，互不覆盖。
+所有应用都使用通用发布接口 `POST /release/publish/<app>/<platform>`。发布平台不再限制在应用预置列表里，
+只要平台标识合法、并且创建了绑定到当前「应用 + 平台」的 `ahr_` 发布凭证即可上传发布；首次发布新平台时
+会自动把它加入应用平台列表和策略表。跨应用或跨平台使用凭证都会返回 403。不同应用可以有相同的平台、
+通道和版本号，互不覆盖。
 
 自动发布需要配置的东西：
 
-1. **account-api 要升级到 0.4.2 或更新的镜像**（发布管理和更新策略均按软件 tab 隔离，内置 CutUtils；旧数据库启动时自动迁移到 Airhand）；
-2. **在管理台「发布管理」选中对应应用，再在上传凭证里创建一个凭证**，选好有效期（1 / 7 / 30 / 90 / 365 天），复制凭证（`ahr_` 开头）；
-   凭证绑定当前应用：过期或删掉后上传立即被拒绝（401），拿去发布其他应用也会被拒绝（403）；发布凭证不能拿去传软件；
+1. **account-api 要升级到 0.5.1 或更新的镜像**（MySQL 存储 + Vue 3 管理台；旧 SQLite 数据可用 `node migrate-sqlite.js /data/account.db` 导入）；
+2. **在管理台「发布管理」选中对应应用，再在对应平台创建上传凭证**，选好有效期（1 / 7 / 30 / 90 / 365 天），复制凭证（`ahr_` 开头）；
+   凭证绑定当前应用和平台：过期或删掉后上传立即被拒绝（401），拿去发布其他应用或其他平台也会被拒绝（403）；发布凭证不能拿去传软件；
    如果还要把同一个 dmg 同步到「软件管理」，再到「软件管理 → 上传凭证」创建一个 `aha_` 开头的凭证；
-3. **Mac 和 NAS 在同一个 `192.168.*` 局域网里**，并且直接访问 account-api 端口（不要经过反向代理，
-   否则服务端看到的是代理地址而不是你的 Mac，会返回 403）；
+3. **运行构建脚本的机器能访问 `AIRHAND_ACCOUNT_API` 即可**，不再要求和 NAS 在同一局域网；
+   公网访问时建议只开放 HTTPS 反向代理，并给上传凭证设置较短有效期，避免明文传输；
 4. **仓库根目录的 `.build-env` 里配好账号服务地址和上传凭证**（发布和客户端预填登录地址共用地址这一项）：
 
    ```bash
@@ -200,7 +203,7 @@ macOS 可以直接用构建脚本发布：`./scripts/build-macos.sh` 打完 dmg 
    AIRHAND_RELEASE_CHANNEL=stable   # stable（默认）/ beta
    AIRHAND_RELEASE_NOTES=修复了...  # 更新说明
    AIRHAND_RELEASE_MANDATORY=0      # 1 = 强制更新
-   AIRHAND_RELEASE_TOKEN=ahr_xxxxxxxx  # 发布管理 → 上传凭证里创建的凭证
+   AIRHAND_RELEASE_TOKEN=ahr_xxxxxxxx  # 发布管理 → Airhand + macOS 平台的上传凭证
    AIRHAND_APPS_TOKEN=aha_xxxxxxxx     # 软件管理 → 上传凭证里创建的凭证（可选）
    ```
 
@@ -225,6 +228,25 @@ curl -X POST http://192.168.110.176:8080/release/publish/macos \
   -F mandatory=0
 ```
 
+### GitHub Actions 构建后本地发布（Windows / Android）
+
+Windows / Android 发布仍由本地脚本拉取构建产物完成，避免把长期发布凭证放进 GitHub Secrets：
+GitHub Actions 只构建并上传 Artifact，本地脚本选择 `main` 上最近一次成功的
+`build-airhand`，按平台查询 `account-api` 已发布版本；只有构建版本更大才下载产物并上传，
+上传完成后会立即删除下载的安装包，失败或中断时也会清理临时目录。
+
+```bash
+./scripts/publish-ci-build.sh --dry-run                  # 只比较版本，不下载、不上传
+./scripts/publish-ci-build.sh                            # 比较并发布 Windows / Android
+./scripts/publish-ci-build.sh --platform android         # 只处理 Android
+./scripts/publish-ci-build.sh --run 123456789            # 指定某次 Actions run
+```
+
+脚本仍读取仓库根目录的 `.build-env`（至少需要 `AIRHAND_ACCOUNT_API` 和 `AIRHAND_RELEASE_TOKEN`），
+只要能访问 `AIRHAND_ACCOUNT_API` 就能运行。默认发布到 `airhand` 的 `stable` 通道；
+可用 `--channel beta` 切换通道，也可沿用 `.build-env` 里的 `AIRHAND_RELEASE_CHANNEL`、
+`AIRHAND_RELEASE_NOTES` 和 `AIRHAND_RELEASE_MANDATORY`。
+
 ### 更新策略（后台配，客户端照着执行）
 
 管理台第四个标签「更新策略」，每个软件一个 tab，每个应用、每个平台一行：
@@ -247,7 +269,7 @@ curl -X POST http://192.168.110.176:8080/release/publish/macos \
   算 build 号，和 Android 的 `versionCode` 一套规则，所以别用 `0.4`、`v0.4.5.1` 这种写法；
 - **同一应用 + 同一平台 + 同一通道 + 同一版本号只能有一条**：管理台上要重发先删掉旧的；`POST /release/publish/macos` 和通用发布接口会用新包覆盖同一应用内的旧记录；
 - 客户端下完会校验 `sha256` 和大小，不对就删掉重来；
-- 包放在 `/data/releases`（和 SQLite 同一个卷），**备份 `account-data/` 时包也一起备份**；
+- 包放在 `/data/releases`（`account-data/` 卷），**备份安装包目录和 MySQL 数据库要分别做**；
 - 三个平台的行为不一样：
   - **Windows**：下载 `.exe` 后直接拉起 NSIS 安装程序，按提示装完即可（覆盖安装，TCC/权限不受影响）；
   - **Android**：下载 `.apk` 后拉起系统安装器，第一次要先允许「安装未知来源的应用」；
@@ -274,7 +296,7 @@ curl -X POST http://192.168.110.176:8080/release/publish/macos \
 - 软件列表 JSON：`http://<NAS>:<端口>/apps`
 
 脚本可以先在管理台「软件管理 → 上传凭证」创建一个软件上传凭证（`aha_` 开头，可设有效期），然后调用
-`POST /apps/upload` 一次传完所有信息（不需要登录，只允许 `192.168.*` 局域网直连，但必须带凭证；
+`POST /apps/upload` 一次传完所有信息（不需要登录，不限制来源地址，但必须带凭证；
 凭证过期/删除返回 401，拿发布凭证来传软件返回 403）：
 
 ```bash
@@ -306,10 +328,10 @@ Android `core/Updates.kt` + `ui/phone/SettingsTab.kt`。更新源地址就是登
 - 密码只在登录那一次发给服务器，客户端不存
 - token 是 HMAC-SHA256 自签的，没有过期时间：换服务器上的 `TOKEN_SECRET` 会让所有客户端立刻失效（要重新登录）
 - 配对码在服务器上用 AES-256-GCM 加密存，列表接口永远不返回它；换 `DEVICE_SECRET` 会让已存的配对码全部解不开
-  （所有设备要重新配对），两个密钥都别乱换，并且和 `account-data/` 一起备份
-- `POST /release/publish/*` 不验登录 token，只按 TCP 对端地址限制为 `192.168.*` 局域网，并且必须带绑定目标应用的上传凭证
-  （看的是 socket 地址，不信 `X-Forwarded-For`）；不要把 account-api 端口通过公网反代暴露出去，
-  否则该接口会拒绝所有请求或失去这层来源限制
+  （所有设备要重新配对），两个密钥都别乱换，并和 MySQL 数据、安装包目录一起备份
+- `POST /release/publish/*` 和 `POST /apps/upload` 不验登录 token、不限制来源地址，但必须带有效上传凭证：
+  发布凭证绑定应用和平台，软件凭证只用于 `/apps/upload`。公网部署必须使用 HTTPS，并把凭证有效期设短；
+  凭证一旦泄露，立即在管理台删除并重新创建
 
 ## 设备什么时候出现在列表里
 

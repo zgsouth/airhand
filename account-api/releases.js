@@ -10,11 +10,12 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const multer = require('multer');
+const { DEFAULT_PLATFORMS, normalizePlatform } = require('./platforms');
 
 const DEFAULT_APP_SLUG = 'airhand';
 const DEFAULT_APP_NAME = 'Airhand';
 /** 允许发布的 OS 平台（客户端平台字段和版本规则一致） */
-const PLATFORMS = ['windows', 'macos', 'linux', 'android', 'ios'];
+const PLATFORMS = DEFAULT_PLATFORMS;
 const CHANNELS = ['stable', 'beta'];
 /** 内置发布应用：首次启动自动初始化，已有空字段会补齐，不允许在管理台误删 */
 const BUILTIN_RELEASE_APPS = [
@@ -74,8 +75,7 @@ function autoSlug(name) {
 }
 
 function cleanPlatform(raw) {
-  const value = String(raw || '').trim().toLowerCase();
-  return PLATFORMS.includes(value) ? value : '';
+  return normalizePlatform(raw);
 }
 
 function parsePlatforms(raw, fallback = PLATFORMS) {
@@ -140,9 +140,10 @@ const firstValue = (v) => (Array.isArray(v) ? v[0] : v);
 /**
  * 注册发布相关路由。
  * @param {import('express').Express} app
- * @param {{ db: import('better-sqlite3').Database, authMiddleware: Function, requireUploadToken: Function }} deps
+ * @param {{ db: import('./db').Database, authMiddleware: Function, requireUploadToken: Function }} deps
  */
-module.exports = function registerReleases(app, { db, authMiddleware, requireUploadToken }) {
+module.exports = async function registerReleases(app, { db, authMiddleware, requireUploadToken }) {
+  const T = db.tables;
   const dir = process.env.RELEASES_DIR || '/data/releases';
   fs.mkdirSync(dir, { recursive: true });
 
@@ -150,63 +151,14 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
   const staging = path.join(dir, '.staging');
   fs.mkdirSync(staging, { recursive: true });
 
-  const tableExists = (name) =>
-    !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
-  const columnsOf = (table) =>
-    db.prepare(`PRAGMA table_info(${table})`).all().map((col) => col.name);
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS release_apps (
-      id               INTEGER PRIMARY KEY AUTOINCREMENT,
-      slug             TEXT NOT NULL UNIQUE,
-      name             TEXT NOT NULL,
-      summary          TEXT NOT NULL DEFAULT '',
-      description      TEXT NOT NULL DEFAULT '',
-      bundle_id        TEXT NOT NULL DEFAULT '',
-      homepage         TEXT NOT NULL DEFAULT '',
-      platforms        TEXT NOT NULL DEFAULT '',
-      default_platform TEXT NOT NULL DEFAULT '',
-      version_hint     TEXT NOT NULL DEFAULT '',
-      created_at       INTEGER NOT NULL,
-      updated_at       INTEGER NOT NULL
-    );
-  `);
-  const appColumns = columnsOf('release_apps');
-  const appMetadataColumns = [
-    ['summary', "TEXT NOT NULL DEFAULT ''"],
-    ['description', "TEXT NOT NULL DEFAULT ''"],
-    ['bundle_id', "TEXT NOT NULL DEFAULT ''"],
-    ['homepage', "TEXT NOT NULL DEFAULT ''"],
-    ['platforms', "TEXT NOT NULL DEFAULT ''"],
-    ['default_platform', "TEXT NOT NULL DEFAULT ''"],
-    ['version_hint', "TEXT NOT NULL DEFAULT ''"],
-  ];
-  for (const [name, definition] of appMetadataColumns) {
-    if (!appColumns.includes(name)) {
-      db.exec(`ALTER TABLE release_apps ADD COLUMN ${name} ${definition}`);
-    }
-  }
-
   const seedNow = Date.now();
-  const insertBuiltinApp = db.prepare(`
-    INSERT OR IGNORE INTO release_apps
-      (slug, name, summary, description, bundle_id, homepage, platforms,
-       default_platform, version_hint, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  const fillBuiltinApp = db.prepare(`
-    UPDATE release_apps SET
-      summary = CASE WHEN summary = '' THEN ? ELSE summary END,
-      description = CASE WHEN description = '' THEN ? ELSE description END,
-      bundle_id = CASE WHEN bundle_id = '' THEN ? ELSE bundle_id END,
-      homepage = CASE WHEN homepage = '' THEN ? ELSE homepage END,
-      platforms = CASE WHEN TRIM(platforms) = '' THEN ? ELSE platforms END,
-      default_platform = CASE WHEN TRIM(default_platform) = '' THEN ? ELSE default_platform END,
-      version_hint = CASE WHEN version_hint = '' THEN ? ELSE version_hint END
-    WHERE slug = ?
-  `);
   for (const app of BUILTIN_RELEASE_APPS) {
-    insertBuiltinApp.run(
+    await db.run(`
+      INSERT IGNORE INTO ${T.release_apps}
+        (slug, name, summary, description, bundle_id, homepage, platforms,
+         default_platform, version_hint, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, [
       app.slug,
       app.name,
       app.summary,
@@ -218,8 +170,18 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
       app.version_hint,
       seedNow,
       seedNow,
-    );
-    fillBuiltinApp.run(
+    ]);
+    await db.run(`
+      UPDATE ${T.release_apps} SET
+        summary = CASE WHEN summary = '' THEN ? ELSE summary END,
+        description = CASE WHEN description = '' THEN ? ELSE description END,
+        bundle_id = CASE WHEN bundle_id = '' THEN ? ELSE bundle_id END,
+        homepage = CASE WHEN homepage = '' THEN ? ELSE homepage END,
+        platforms = CASE WHEN TRIM(platforms) = '' THEN ? ELSE platforms END,
+        default_platform = CASE WHEN TRIM(default_platform) = '' THEN ? ELSE default_platform END,
+        version_hint = CASE WHEN version_hint = '' THEN ? ELSE version_hint END
+      WHERE slug = ?
+    `, [
       app.summary,
       app.description,
       app.bundle_id,
@@ -228,93 +190,26 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
       app.default_platform,
       app.version_hint,
       app.slug,
-    );
+    ]);
   }
-  const defaultApp = db.prepare('SELECT * FROM release_apps WHERE slug = ?').get(DEFAULT_APP_SLUG);
+  const defaultApp = await db.get(
+    `SELECT * FROM ${T.release_apps} WHERE slug = ?`,
+    [DEFAULT_APP_SLUG],
+  );
+  if (!defaultApp) throw new Error('Airhand 默认发布应用初始化失败');
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS releases (
-      id           INTEGER PRIMARY KEY AUTOINCREMENT,
-      app_id       INTEGER NOT NULL DEFAULT 1,
-      platform     TEXT NOT NULL,
-      channel      TEXT NOT NULL DEFAULT 'stable',
-      version      TEXT NOT NULL,
-      build        INTEGER NOT NULL,
-      filename     TEXT NOT NULL,
-      stored       TEXT NOT NULL,
-      size         INTEGER NOT NULL,
-      sha256       TEXT NOT NULL,
-      notes        TEXT NOT NULL DEFAULT '',
-      mandatory    INTEGER NOT NULL DEFAULT 0,
-      published    INTEGER NOT NULL DEFAULT 0,
-      created_at   INTEGER NOT NULL,
-      published_at INTEGER
-    );
-  `);
-
-  // 老库没有 app_id：全部已有版本都属于 Airhand。随后把旧的全局唯一索引换成应用内唯一索引。
-  if (!columnsOf('releases').includes('app_id')) {
-    db.exec('ALTER TABLE releases ADD COLUMN app_id INTEGER NOT NULL DEFAULT 1');
-    if (defaultApp.id !== 1) {
-      db.prepare('UPDATE releases SET app_id = ? WHERE app_id = 1').run(defaultApp.id);
-    }
-  }
-  db.exec('DROP INDEX IF EXISTS releases_platform_version');
-  db.exec(`
-    CREATE UNIQUE INDEX IF NOT EXISTS releases_app_platform_channel_version
-    ON releases (app_id, platform, channel, version)
-  `);
-  db.exec(`
-    CREATE INDEX IF NOT EXISTS releases_lookup
-    ON releases (app_id, platform, channel, published, build DESC)
-  `);
-  db.exec('CREATE INDEX IF NOT EXISTS releases_app_id ON releases (app_id, id DESC)');
-
-  // 更新策略：每个应用 + 平台一行。旧表的 platform 是主键，需要重建一次。
-  const createPolicyTable = () =>
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS release_policy (
-        app_id         INTEGER NOT NULL DEFAULT 1,
-        platform       TEXT NOT NULL,
-        auto_check     INTEGER NOT NULL DEFAULT 1,
-        -- 老字段：现在只在启动时检查，已经不用了，留着不删表
-        interval_hours INTEGER NOT NULL DEFAULT 6,
-        min_version    TEXT NOT NULL DEFAULT '',
-        updated_at     INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (app_id, platform)
-      );
-    `);
-
-  if (!tableExists('release_policy')) {
-    createPolicyTable();
-  } else if (!columnsOf('release_policy').includes('app_id')) {
-    db.transaction(() => {
-      db.exec('DROP TABLE IF EXISTS release_policy_migrating');
-      db.exec('ALTER TABLE release_policy RENAME TO release_policy_migrating');
-      createPolicyTable();
-      db.prepare(`
-        INSERT OR IGNORE INTO release_policy
-          (app_id, platform, auto_check, interval_hours, min_version, updated_at)
-        SELECT ?, platform, auto_check, interval_hours, min_version, updated_at
-        FROM release_policy_migrating
-      `).run(defaultApp.id);
-      db.exec('DROP TABLE release_policy_migrating');
-    })();
-  } else {
-    createPolicyTable();
-  }
-
-  const insertPolicy = db.prepare(`
-    INSERT OR IGNORE INTO release_policy
-      (app_id, platform, auto_check, interval_hours, min_version, updated_at)
-    VALUES (?, ?, 1, 6, '', ?)
-  `);
-  const seedPolicies = (appId, platforms = PLATFORMS) => {
+  const seedPolicies = async (runner, appId, platforms = PLATFORMS) => {
     const now = Date.now();
-    for (const platform of platforms) insertPolicy.run(appId, platform, now);
+    for (const platform of platforms) {
+      await runner.run(`
+        INSERT IGNORE INTO ${T.release_policy}
+          (app_id, platform, auto_check, interval_hours, min_version, updated_at)
+        VALUES (?, ?, 1, 6, '', ?)
+      `, [appId, platform, now]);
+    }
   };
-  for (const row of db.prepare('SELECT * FROM release_apps').all()) {
-    seedPolicies(row.id, platformsOf(row));
+  for (const row of await db.all(`SELECT * FROM ${T.release_apps}`)) {
+    await seedPolicies(db, row.id, platformsOf(row));
   }
 
   const upload = multer({
@@ -324,11 +219,17 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
 
   const publicPath = (id) => `/release/${id}/download`;
   const absolute = (p) => (process.env.PUBLIC_BASE_URL || '').replace(/\/$/, '') + p;
-  const findAppById = (id) => db.prepare('SELECT * FROM release_apps WHERE id = ?').get(id);
-  const findAppBySlug = (slug) => db.prepare('SELECT * FROM release_apps WHERE slug = ?').get(slug);
+  const findAppById = (id) => db.get(
+    `SELECT * FROM ${T.release_apps} WHERE id = ?`,
+    [id],
+  );
+  const findAppBySlug = (slug) => db.get(
+    `SELECT * FROM ${T.release_apps} WHERE slug = ?`,
+    [slug],
+  );
 
   const appJson = (r) => ({
-    id: r.id,
+    id: Number(r.id),
     slug: r.slug,
     name: r.name,
     summary: r.summary || '',
@@ -342,25 +243,25 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
     is_builtin: BUILTIN_APP_SLUGS.has(r.slug),
     release_count: Number(r.release_count || 0),
     published_count: Number(r.published_count || 0),
-    created_at: r.created_at,
-    updated_at: r.updated_at,
+    created_at: Number(r.created_at),
+    updated_at: Number(r.updated_at),
   });
 
-  const appRows = () => db.prepare(`
+  const appRows = () => db.all(`
     SELECT a.*,
-      (SELECT COUNT(*) FROM releases r WHERE r.app_id = a.id) AS release_count,
-      (SELECT COUNT(*) FROM releases r WHERE r.app_id = a.id AND r.published = 1) AS published_count
-    FROM release_apps a
-    ORDER BY CASE WHEN a.slug = ? THEN 0 ELSE 1 END, a.name COLLATE NOCASE, a.id
-  `).all(DEFAULT_APP_SLUG);
+      (SELECT COUNT(*) FROM ${T.releases} r WHERE r.app_id = a.id) AS release_count,
+      (SELECT COUNT(*) FROM ${T.releases} r WHERE r.app_id = a.id AND r.published = 1) AS published_count
+    FROM ${T.release_apps} a
+    ORDER BY CASE WHEN a.slug = ? THEN 0 ELSE 1 END, LOWER(a.name), a.id
+  `, [DEFAULT_APP_SLUG]);
 
-  function resolveAppSlug(raw, fallback = DEFAULT_APP_SLUG) {
+  async function resolveAppSlug(raw, fallback = DEFAULT_APP_SLUG) {
     const text = String(firstValue(raw) ?? '').trim();
     const slug = text ? cleanSlug(text) : fallback;
     if (!slug) {
       return { ok: false, status: 400, error: 'app 不合法：只能包含字母、数字、- 和 _' };
     }
-    const app = findAppBySlug(slug);
+    const app = await findAppBySlug(slug);
     if (!app) return { ok: false, status: 404, error: `找不到发布应用: ${slug}` };
     return { ok: true, app };
   }
@@ -373,7 +274,7 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
     return resolveAppSlug(raw, fallback);
   }
 
-  function appIfProvided(req) {
+  async function appIfProvided(req) {
     const query = firstValue(req.query?.app ?? req.query?.app_slug);
     const body = firstValue(req.body?.app ?? req.body?.app_slug);
     const raw = query !== undefined && String(query).trim() !== '' ? query : body;
@@ -383,43 +284,46 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
 
   const releaseSelect = `
     SELECT r.*, a.slug AS app_slug, a.name AS app_name
-    FROM releases r
-    JOIN release_apps a ON a.id = r.app_id
+    FROM ${T.releases} r
+    JOIN ${T.release_apps} a ON a.id = r.app_id
   `;
-  const releaseById = (id) => db.prepare(`${releaseSelect} WHERE r.id = ?`).get(id);
+  const releaseById = (id) => db.get(
+    `${releaseSelect} WHERE r.id = ?`,
+    [id],
+  );
 
   const rowJson = (r) => ({
-    id: r.id,
-    app_id: r.app_id,
+    id: Number(r.id),
+    app_id: Number(r.app_id),
     app_slug: r.app_slug,
     app_name: r.app_name,
     platform: r.platform,
     channel: r.channel,
     version: r.version,
-    build: r.build,
+    build: Number(r.build),
     filename: r.filename,
-    size: r.size,
+    size: Number(r.size),
     sha256: r.sha256,
     notes: r.notes,
-    mandatory: !!r.mandatory,
-    published: !!r.published,
-    created_at: r.created_at,
-    published_at: r.published_at,
+    mandatory: !!Number(r.mandatory),
+    published: !!Number(r.published),
+    created_at: Number(r.created_at),
+    published_at: r.published_at == null ? null : Number(r.published_at),
     path: publicPath(r.id),
     url: absolute(publicPath(r.id)),
   });
 
   // ---------- 应用 ----------
   // 公开应用目录，方便通用客户端选择自己的 app；版本和策略仍需带 app 查询。
-  app.get('/release/apps', (req, res) => {
-    res.json(appRows().map(appJson));
+  app.get('/release/apps', async (req, res) => {
+    res.json((await appRows()).map(appJson));
   });
 
-  app.get('/admin/release-apps', authMiddleware, (req, res) => {
-    res.json(appRows().map(appJson));
+  app.get('/admin/release-apps', authMiddleware, async (req, res) => {
+    res.json((await appRows()).map(appJson));
   });
 
-  app.post('/admin/release-apps', authMiddleware, (req, res) => {
+  app.post('/admin/release-apps', authMiddleware, async (req, res) => {
     const name = String(req.body?.name || '').trim().slice(0, 120);
     if (!name) return res.status(400).json({ error: 'name 必填（应用名称）' });
     const rawSlug = String(req.body?.slug || '').trim();
@@ -427,7 +331,7 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
     if (!slug) {
       return res.status(400).json({ error: 'slug 不合法：只能包含字母、数字、- 和 _' });
     }
-    if (findAppBySlug(slug)) {
+    if (await findAppBySlug(slug)) {
       return res.status(409).json({ error: `应用标识已存在: ${slug}` });
     }
     const summary = String(req.body?.summary ?? '').trim().slice(0, 500);
@@ -442,13 +346,13 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
     const now = Date.now();
     let id;
     try {
-      id = db.transaction(() => {
-        const info = db.prepare(`
-          INSERT INTO release_apps
+      id = await db.transaction(async (tx) => {
+        const info = await tx.run(`
+          INSERT INTO ${T.release_apps}
             (slug, name, summary, description, bundle_id, homepage, platforms,
              default_platform, version_hint, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
+        `, [
           slug,
           name,
           summary,
@@ -460,37 +364,41 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
           versionHint,
           now,
           now,
-        );
-        const newId = Number(info.lastInsertRowid);
-        seedPolicies(newId, platforms);
+        ]);
+        const newId = info.insertId;
+        await seedPolicies(tx, newId, platforms);
         return newId;
-      })();
+      });
     } catch (e) {
-      if (String(e.code || '').startsWith('SQLITE_CONSTRAINT')) {
+      if (e.code === 'ER_DUP_ENTRY') {
         return res.status(409).json({ error: `应用标识已存在: ${slug}` });
       }
       throw e;
     }
     console.log('[release] 新增应用', name, slug);
-    res.json(appJson(findAppById(id)));
+    res.json(appJson(await findAppById(id)));
   });
 
-  app.delete('/admin/release-apps/:id', authMiddleware, (req, res) => {
+  app.delete('/admin/release-apps/:id', authMiddleware, async (req, res) => {
     const id = Number(req.params.id);
-    const row = findAppById(id);
+    const row = await findAppById(id);
     if (!row) return res.status(404).json({ error: '发布应用不存在' });
     if (BUILTIN_APP_SLUGS.has(row.slug)) {
       return res.status(400).json({ error: '内置发布应用不能删除' });
     }
-    const releases = db.prepare('SELECT stored FROM releases WHERE app_id = ?').all(id);
-    db.transaction(() => {
-      db.prepare('DELETE FROM release_policy WHERE app_id = ?').run(id);
-      db.prepare('DELETE FROM releases WHERE app_id = ?').run(id);
-      db.prepare('DELETE FROM release_apps WHERE id = ?').run(id);
-      if (tableExists('upload_tokens')) {
-        db.prepare("DELETE FROM upload_tokens WHERE scope = 'release' AND app_slug = ?").run(row.slug);
-      }
-    })();
+    const releases = await db.all(
+      `SELECT \`stored\` FROM ${T.releases} WHERE app_id = ?`,
+      [id],
+    );
+    await db.transaction(async (tx) => {
+      await tx.run(`DELETE FROM ${T.release_policy} WHERE app_id = ?`, [id]);
+      await tx.run(`DELETE FROM ${T.releases} WHERE app_id = ?`, [id]);
+      await tx.run(`DELETE FROM ${T.release_apps} WHERE id = ?`, [id]);
+      await tx.run(
+        `DELETE FROM ${T.upload_tokens} WHERE scope = 'release' AND app_slug = ?`,
+        [row.slug],
+      );
+    });
     for (const release of releases) {
       const file = path.join(dir, release.stored);
       try {
@@ -505,16 +413,13 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
 
   // ---------- 客户端：查最新版 ----------
   // current 传当前版本号（0.4.5 / v0.4.5 / 0.4.5-rc.1 都认），不传就返回最新的那条
-  app.get('/release/latest', (req, res) => {
-    const found = appFor(req);
+  app.get('/release/latest', async (req, res) => {
+    const found = await appFor(req);
     if (!found.ok) return res.status(found.status).json({ error: found.error });
-    const platform = String(req.query.platform || '').toLowerCase();
+    const platform = normalizePlatform(req.query.platform);
     const channel = String(req.query.channel || 'stable').toLowerCase();
-    if (!PLATFORMS.includes(platform)) {
-      return res.status(400).json({ error: `platform 必须是 ${PLATFORMS.join(' / ')}` });
-    }
-    if (!platformsOf(found.app).includes(platform)) {
-      return res.status(400).json({ error: `${found.app.name} 不支持平台 ${platform}` });
+    if (!platform) {
+      return res.status(400).json({ error: 'platform 不合法' });
     }
     if (!CHANNELS.includes(channel)) {
       return res.status(400).json({ error: `channel 必须是 ${CHANNELS.join(' / ')}` });
@@ -524,11 +429,11 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
     if (currentRaw && current === null) {
       return res.status(400).json({ error: `看不懂的版本号: ${currentRaw}` });
     }
-    const row = db.prepare(`
+    const row = await db.get(`
       ${releaseSelect}
       WHERE r.app_id = ? AND r.platform = ? AND r.channel = ? AND r.published = 1 AND r.build > ?
       ORDER BY r.build DESC LIMIT 1
-    `).get(found.app.id, platform, channel, current);
+    `, [found.app.id, platform, channel, current]);
     if (!row) return res.sendStatus(204);
     res.json(rowJson(row));
   });
@@ -536,25 +441,23 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
   // ---------- 客户端：一次拿到「策略 + 有没有新版 + 是否强制」 ----------
   // 客户端启动时调它：policy.auto_check 决定要不要自动查，force 决定要不要挡住使用。
   // 永远返回 200（release 为 null 表示已是最新），省得客户端区分 204。
-  const policyOf = (appId, platform) => {
-    const row = db.prepare(
-      'SELECT * FROM release_policy WHERE app_id = ? AND platform = ?',
-    ).get(appId, platform);
+  const policyOf = async (appId, platform) => {
+    const row = await db.get(
+      `SELECT * FROM ${T.release_policy} WHERE app_id = ? AND platform = ?`,
+      [appId, platform],
+    );
     if (!row) return { auto_check: true, min_version: '' };
     // 只在启动时检查，所以没有「间隔」这一项
     return { auto_check: !!row.auto_check, min_version: row.min_version || '' };
   };
 
-  app.get('/release/check', (req, res) => {
-    const found = appFor(req);
+  app.get('/release/check', async (req, res) => {
+    const found = await appFor(req);
     if (!found.ok) return res.status(found.status).json({ error: found.error });
-    const platform = String(req.query.platform || '').toLowerCase();
+    const platform = normalizePlatform(req.query.platform);
     const channel = String(req.query.channel || 'stable').toLowerCase();
-    if (!PLATFORMS.includes(platform)) {
-      return res.status(400).json({ error: `platform 必须是 ${PLATFORMS.join(' / ')}` });
-    }
-    if (!platformsOf(found.app).includes(platform)) {
-      return res.status(400).json({ error: `${found.app.name} 不支持平台 ${platform}` });
+    if (!platform) {
+      return res.status(400).json({ error: 'platform 不合法' });
     }
     if (!CHANNELS.includes(channel)) {
       return res.status(400).json({ error: `channel 必须是 ${CHANNELS.join(' / ')}` });
@@ -564,27 +467,31 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
     if (currentRaw && current === null) {
       return res.status(400).json({ error: `看不懂的版本号: ${currentRaw}` });
     }
-    const policy = policyOf(found.app.id, platform);
+    const policy = await policyOf(found.app.id, platform);
     const minBuild = policy.min_version ? buildNumber(policy.min_version) : null;
     // 这个应用 + 平台上最新的一条已发布版本（不管比不比当前新）
-    const latest = db.prepare(`
+    const latest = await db.get(`
       ${releaseSelect}
       WHERE r.app_id = ? AND r.platform = ? AND r.channel = ? AND r.published = 1
       ORDER BY r.build DESC LIMIT 1
-    `).get(found.app.id, platform, channel);
+    `, [found.app.id, platform, channel]);
     // 只有「确实有一个够新的包能装」时才强制：否则最低版本设错了会把人锁死在门外，一个能装的都没有
     const force =
-      current !== null && minBuild !== null && current < minBuild && !!latest && latest.build >= minBuild;
-    const row = current !== null && latest && latest.build > current ? latest : null;
+      current !== null && minBuild !== null && current < minBuild
+      && !!latest && Number(latest.build) >= minBuild;
+    const row = current !== null && latest && Number(latest.build) > current ? latest : null;
     res.json({ policy, force, release: row ? rowJson(row) : null });
   });
 
   // ---------- 客户端：下载（支持 Range） ----------
-  app.get('/release/:id/download', (req, res) => {
-    const row = db.prepare(`${releaseSelect} WHERE r.id = ? AND r.published = 1`).get(Number(req.params.id));
+  app.get('/release/:id/download', async (req, res) => {
+    const row = await db.get(
+      `${releaseSelect} WHERE r.id = ? AND r.published = 1`,
+      [Number(req.params.id)],
+    );
     if (!row) return res.status(404).json({ error: 'release not found' });
     if (req.query.app !== undefined || req.query.app_slug !== undefined) {
-      const expected = resolveAppSlug(req.query.app ?? req.query.app_slug, '');
+      const expected = await resolveAppSlug(req.query.app ?? req.query.app_slug, '');
       if (!expected.ok || expected.app.id !== row.app_id) {
         return res.status(404).json({ error: 'release not found' });
       }
@@ -633,24 +540,27 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
   });
 
   // ---------- 管理：按应用列出版本 ----------
-  app.get('/admin/releases', authMiddleware, (req, res) => {
-    const found = appFor(req);
+  app.get('/admin/releases', authMiddleware, async (req, res) => {
+    const found = await appFor(req);
     if (!found.ok) return res.status(found.status).json({ error: found.error });
-    const rows = db.prepare(`
+    const rows = await db.all(`
       ${releaseSelect}
       WHERE r.app_id = ?
       ORDER BY r.published_at DESC, r.build DESC, r.id DESC
-    `).all(found.app.id);
+    `, [found.app.id]);
     res.json(rows.map(rowJson));
   });
 
   // ---------- 管理：更新策略 ----------
-  app.get('/admin/policy', authMiddleware, (req, res) => {
-    const found = appFor(req);
+  app.get('/admin/policy', authMiddleware, async (req, res) => {
+    const found = await appFor(req);
     if (!found.ok) return res.status(found.status).json({ error: found.error });
     const platforms = platformsOf(found.app);
-    seedPolicies(found.app.id, platforms);
-    const rows = db.prepare('SELECT * FROM release_policy WHERE app_id = ?').all(found.app.id);
+    await seedPolicies(db, found.app.id, platforms);
+    const rows = await db.all(
+      `SELECT * FROM ${T.release_policy} WHERE app_id = ?`,
+      [found.app.id],
+    );
     const byPlatform = new Map(rows.map((r) => [r.platform, r]));
     res.json(platforms.map((platform) => {
       const r = byPlatform.get(platform);
@@ -665,28 +575,36 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
     }));
   });
 
-  app.put('/admin/policy/:platform', authMiddleware, (req, res) => {
-    const found = appFor(req);
+  app.put('/admin/policy/:platform', authMiddleware, async (req, res) => {
+    const found = await appFor(req);
     if (!found.ok) return res.status(found.status).json({ error: found.error });
-    const platform = String(req.params.platform || '').toLowerCase();
-    if (!PLATFORMS.includes(platform)) return res.status(400).json({ error: 'platform 不合法' });
-    if (!platformsOf(found.app).includes(platform)) {
-      return res.status(400).json({ error: `${found.app.name} 不支持平台 ${platform}` });
-    }
+    const platform = normalizePlatform(req.params.platform);
+    if (!platform) return res.status(400).json({ error: 'platform 不合法' });
     const body = req.body || {};
     const auto = body.auto_check === undefined ? true : !!body.auto_check;
     const minVersion = String(body.min_version || '').trim().replace(/^v/i, '');
     if (minVersion && buildNumber(minVersion) === null) {
       return res.status(400).json({ error: 'min_version 必须留空或写成 X.Y.Z / X.Y.Z-rc.N' });
     }
-    db.prepare(`
-      INSERT INTO release_policy (app_id, platform, auto_check, min_version, updated_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(app_id, platform) DO UPDATE SET
-        auto_check = excluded.auto_check,
-        min_version = excluded.min_version,
-        updated_at = excluded.updated_at
-    `).run(found.app.id, platform, auto ? 1 : 0, minVersion, Date.now());
+    const now = Date.now();
+    await db.transaction(async (tx) => {
+      const current = platformsOf(found.app);
+      if (!current.includes(platform)) {
+        await tx.run(
+          `UPDATE ${T.release_apps} SET platforms = ?, updated_at = ? WHERE id = ?`,
+          [[...current, platform].join(','), now, found.app.id],
+        );
+      }
+      await tx.run(`
+        INSERT INTO ${T.release_policy} (app_id, platform, auto_check, min_version, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        AS new
+        ON DUPLICATE KEY UPDATE
+          auto_check = new.auto_check,
+          min_version = new.min_version,
+          updated_at = new.updated_at
+      `, [found.app.id, platform, auto ? 1 : 0, minVersion, now]);
+    });
     console.log(
       '[release] 策略',
       found.app.slug,
@@ -717,17 +635,14 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
     try {
       if (!req.file) return res.status(400).json({ error: '缺少安装包文件（字段名 file）' });
       const appFound = forcedApp
-        ? resolveAppSlug(forcedApp, '')
-        : appFor(req);
+        ? await resolveAppSlug(forcedApp, '')
+        : await appFor(req);
       if (!appFound.ok) return res.status(appFound.status).json({ error: appFound.error });
       const appRow = appFound.app;
-      const platform = String(forcedPlatform || req.body.platform || '').toLowerCase();
+      const platform = normalizePlatform(forcedPlatform || req.body.platform);
       const channel = String(req.body.channel || 'stable').toLowerCase();
       const version = String(req.body.version || '').trim().replace(/^v/i, '');
-      if (!PLATFORMS.includes(platform)) return res.status(400).json({ error: 'platform 不合法' });
-      if (!platformsOf(appRow).includes(platform)) {
-        return res.status(400).json({ error: `${appRow.name} 不支持平台 ${platform}` });
-      }
+      if (!platform) return res.status(400).json({ error: 'platform 不合法' });
       if (!CHANNELS.includes(channel)) return res.status(400).json({ error: 'channel 不合法' });
       const build = buildNumber(version);
       if (build === null) {
@@ -742,10 +657,10 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
       const sha256 = await sha256File(tmp);
       const now = Date.now();
 
-      const existing = db.prepare(`
-        SELECT * FROM releases
+      const existing = await db.get(`
+        SELECT * FROM ${T.releases}
         WHERE app_id = ? AND platform = ? AND channel = ? AND version = ?
-      `).get(appRow.id, platform, channel, version);
+      `, [appRow.id, platform, channel, version]);
       if (existing && !overwrite) {
         return res.status(409).json({
           error: '这个应用在同一平台、通道和版本号下已经有记录；请先删除旧记录，或使用发布接口覆盖',
@@ -761,30 +676,41 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
           const oldFile = path.join(dir, old.stored);
           if (fs.existsSync(oldFile)) fs.unlinkSync(oldFile);
         }
-        db.prepare(`
-          UPDATE releases
-          SET filename = ?, stored = ?, size = ?, sha256 = ?, notes = ?, mandatory = ?,
+        await db.run(`
+          UPDATE ${T.releases}
+          SET filename = ?, \`stored\` = ?, size = ?, sha256 = ?, notes = ?, mandatory = ?,
               published = ?, published_at = ?
           WHERE id = ?
-        `).run(
+        `, [
           filename, stored, req.file.size, sha256, notes, mandatory,
           publish ? 1 : old.published,
           publish ? now : old.published_at,
           id,
-        );
+        ]);
       } else {
-        const info = db.prepare(`
-          INSERT INTO releases
-            (app_id, platform, channel, version, build, filename, stored, size, sha256, notes, mandatory, published, created_at, published_at)
+        const info = await db.run(`
+          INSERT INTO ${T.releases}
+            (app_id, platform, channel, version, build, filename, \`stored\`, size, sha256, notes, mandatory, published, created_at, published_at)
           VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
-        `).run(
+        `, [
           appRow.id, platform, channel, version, build, filename,
           req.file.size, sha256, notes, mandatory, publish ? 1 : 0, now, publish ? now : null,
-        );
-        id = Number(info.lastInsertRowid);
+        ]);
+        id = info.insertId;
         const stored = `${id}-${filename.replace(/[^\w.\-]+/g, '_')}`.slice(0, 120);
         fs.renameSync(tmp, path.join(dir, stored));
-        db.prepare('UPDATE releases SET stored = ? WHERE id = ?').run(stored, id);
+        await db.run(
+          `UPDATE ${T.releases} SET \`stored\` = ? WHERE id = ?`,
+          [stored, id],
+        );
+      }
+      const appPlatforms = platformsOf(appRow);
+      if (!appPlatforms.includes(platform)) {
+        await db.run(
+          `UPDATE ${T.release_apps} SET platforms = ?, updated_at = ? WHERE id = ?`,
+          [[...appPlatforms, platform].join(','), now, appRow.id],
+        );
+        await seedPolicies(db, appRow.id, [platform]);
       }
       console.log(
         '[release]',
@@ -796,7 +722,7 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
         sha256.slice(0, 12),
         publish ? '并发布' : '',
       );
-      res.json(rowJson(releaseById(id)));
+      res.json(rowJson(await releaseById(id)));
     } catch (e) {
       console.error('[release] 上传失败', e);
       if (!res.headersSent) res.status(500).json({ error: String(e.message || e) });
@@ -812,30 +738,14 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
     }
   }
 
-  // ---------- 局域网发布：上传 + 立即发布 ----------
-  // build-macos.sh 打包完直接调它，不用登录（构建脚本里没有存密码），所以两道校验：
-  //   1. 只认 TCP 对端地址在 192.168.* 的局域网请求；不看 X-Forwarded-For（请求头可以伪造）；
-  //   2. 必须带上该应用在管理台「发布管理」里创建的上传凭证。
-  const isLan192 = (addr) => {
-    const m = String(addr || '').match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/i);
-    if (!m) return false;
-    const o = m.slice(1).map(Number);
-    return o.every((n) => n >= 0 && n <= 255) && o[0] === 192 && o[1] === 168;
-  };
-  const lanOnly = (req, res, next) => {
-    const addr = req.socket.remoteAddress || '';
-    if (!isLan192(addr)) {
-      console.warn('[release] 拒绝非 192.168 地址的发布请求:', addr);
-      return res.status(403).json({ error: '这个接口只允许 192.168.* 局域网地址调用' });
-    }
-    next();
-  };
+  // ---------- 脚本发布：上传 + 立即发布 ----------
+  // build-macos.sh / CI 打包完直接调它，不用登录（脚本里没有存密码），
+  // 不限制来源地址，必须带上该应用在管理台「发布管理」里创建的上传凭证。
 
   // 兼容 Airhand 的 macOS 脚本：不传 app，固定发布到 Airhand，同一版本重传覆盖旧记录。
   app.post(
     '/release/publish/macos',
-    lanOnly,
-    requireUploadToken('release', { appSlug: DEFAULT_APP_SLUG }),
+    requireUploadToken('release', { appSlug: DEFAULT_APP_SLUG, platform: 'macos' }),
     upload.single('file'),
     (req, res) => receiveUpload(req, res, {
       forcedApp: DEFAULT_APP_SLUG,
@@ -849,15 +759,15 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
   // 通用脚本发布：每个应用必须使用绑定到自己的上传凭证。
   app.post(
     '/release/publish/:app/:platform',
-    lanOnly,
     requireUploadToken('release', {
       appSlug: (req) => cleanSlug(req.params.app) || req.params.app,
+      platform: (req) => req.params.platform,
     }),
     upload.single('file'),
     (req, res) => {
       req.body.app = req.params.app;
       req.body.platform = req.params.platform;
-      receiveUpload(req, res, { publish: true, overwrite: true });
+      return receiveUpload(req, res, { publish: true, overwrite: true });
     },
   );
 
@@ -865,38 +775,40 @@ module.exports = function registerReleases(app, { db, authMiddleware, requireUpl
   app.post('/admin/releases', authMiddleware, upload.single('file'), (req, res) => receiveUpload(req, res));
 
   // ---------- 管理：发布 / 撤回 ----------
-  app.post('/admin/releases/:id/publish', authMiddleware, (req, res) => {
-    const found = appIfProvided(req);
+  app.post('/admin/releases/:id/publish', authMiddleware, async (req, res) => {
+    const found = await appIfProvided(req);
     if (!found.ok) return res.status(found.status).json({ error: found.error });
     const id = Number(req.params.id);
     const on = req.body?.published !== false;
-    const row = releaseById(id);
+    const row = await releaseById(id);
     if (!row || (found.app && row.app_id !== found.app.id)) {
       return res.status(404).json({ error: 'release not found' });
     }
-    db.prepare('UPDATE releases SET published = ?, published_at = ? WHERE id = ?')
-      .run(on ? 1 : 0, on ? Date.now() : null, id);
+    await db.run(
+      `UPDATE ${T.releases} SET published = ?, published_at = ? WHERE id = ?`,
+      [on ? 1 : 0, on ? Date.now() : null, id],
+    );
     console.log('[release]', on ? '发布' : '撤回', row.app_slug, row.platform, row.version);
-    res.json(rowJson(releaseById(id)));
+    res.json(rowJson(await releaseById(id)));
   });
 
   // ---------- 管理：删除（连文件一起） ----------
-  app.delete('/admin/releases/:id', authMiddleware, (req, res) => {
-    const found = appIfProvided(req);
+  app.delete('/admin/releases/:id', authMiddleware, async (req, res) => {
+    const found = await appIfProvided(req);
     if (!found.ok) return res.status(found.status).json({ error: found.error });
     const id = Number(req.params.id);
-    const row = releaseById(id);
+    const row = await releaseById(id);
     if (!row || (found.app && row.app_id !== found.app.id)) {
       return res.status(404).json({ error: 'release not found' });
     }
-    db.prepare('DELETE FROM releases WHERE id = ?').run(id);
+    await db.run(`DELETE FROM ${T.releases} WHERE id = ?`, [id]);
     const file = path.join(dir, row.stored);
     if (fs.existsSync(file)) fs.unlinkSync(file);
     console.log('[release] 删除', row.app_slug, row.platform, row.version);
     res.json({ ok: true });
   });
 
-  console.log(`[release] 安装包目录 ${dir}，应用 ${appRows().map((a) => a.slug).join(', ')}`);
+  console.log(`[release] 安装包目录 ${dir}，应用 ${(await appRows()).map((a) => a.slug).join(', ')}`);
   return { dir, PLATFORMS, CHANNELS, buildNumber, DEFAULT_APP_SLUG };
 };
 
