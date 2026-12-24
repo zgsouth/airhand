@@ -579,7 +579,7 @@ async fn run(
 ) {
     let name = pipe_name(my_session());
     let mut seen_running = false;
-    // 断开期间选的界面、软件光标和远程声音偏好：连上之后先发，不然就没记进配置文件
+    // 断开期间选的界面语言、外观和远程声音偏好：连上之后先发，不然就没记进配置文件
     let mut lang = None;
     let mut theme = None;
     let mut play_remote_sound = None;
@@ -609,7 +609,7 @@ async fn run(
             }
             Err(_) => {}
         }
-        // 断开期间的命令作废，选的界面语言、外观、软件光标除外（只留最后一次）
+        // 断开期间的命令作废，选的界面语言、外观、远程声音偏好除外（只留最后一次）
         while let Ok(msg) = rx.try_recv() {
             match msg {
                 ToAgent::SetLanguage { .. } => lang = Some(msg),
@@ -708,7 +708,7 @@ async fn talk(
     rx: &mut mpsc::UnboundedReceiver<ToAgent>,
     reads: &mut mpsc::Receiver<TerminalRead>,
     seen_running: &mut bool,
-    first: [Option<ToAgent>; 4],
+    first: [Option<ToAgent>; 3],
 ) -> Result<()> {
     let (r, mut w) = tokio::io::split(pipe);
     let mut lines = BufReader::new(r).lines();
