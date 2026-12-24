@@ -7,7 +7,7 @@ import { ConnectionAttempt } from "../src/lib/connection-attempt.ts";
 import { bestCodec, codecUsable, decoderSupport } from "../src/lib/codec.ts";
 import { rivVideoMask } from "../src/lib/riv.ts";
 import { ApplicationWindow } from "../src/lib/application-window.ts";
-import { extensionResolution, oriented } from "../src/lib/connection-form.ts";
+import { extensionResolution, oriented, validVirtualLayout } from "../src/lib/connection-form.ts";
 import { renderPlan } from "../src/lib/enhance.ts";
 import { fitSize, stricter, viewMaxShort } from "../src/lib/fit.ts";
 import * as media from "../src/lib/media.ts";
@@ -61,6 +61,7 @@ function sessionHarness(connect?: (code: string, resume: any, opts: any, clipboa
   const timers: (() => void)[] = [];
   const storeState: any = { enhance: "off", ...decoderSupport(["h264", "h265"], []), softwareCursor: false, playRemoteSound: true };
   const sandbox: any = { console, performance, clearTimeout, setTimeout, queueMicrotask, ConnectionAttempt, ApplicationWindow, oriented, extensionResolution,
+    validVirtualLayout,
     t: (key: string) => key,
     watchLocalScreen(cb: typeof screenChanged) {
       screenChanged = cb;
@@ -89,6 +90,7 @@ function sessionHarness(connect?: (code: string, resume: any, opts: any, clipboa
       command: async (c: any) => {
         calls.push(
           c.cmd === "settings" || c.cmd === "virtualDisplay" ? [c.cmd, c.sid, c.settings]
+          : c.cmd === "virtualLayout" ? [c.cmd, c.sid, plain(c.monitors)]
           : c.cmd === "mic" || c.cmd === "audio" ? [c.cmd, c.sid, c.enabled]
           : c.cmd === "camera" ? [c.cmd, c.sid, c.generation]
           : c.cmd === "annotate" ? [c.cmd, c.sid, c.generation, plain(c.action)]
@@ -958,7 +960,7 @@ function loadStore(prefs: Map<string, string>, extra: object = {}) {
     getPref: (k: string) => prefs.get(k) ?? null,
     setPref: (k: string, v: string) => { prefs.set(k, v); },
     baseUrl: () => "",
-    api: {}, ...extra,
+    api: {}, OS: "linux", ...extra,
   });
 }
 
@@ -1046,27 +1048,26 @@ test("关闭默认播放：握手和切到前台均不订阅，临时打开只�
   s.dispose();
 });
 
-test("软件光标默认关闭，由 Rust 配置注入，切换立即刷新所有桌面会话", () => {
-  const prefs = new Map<string, string>();
-  const fallback = loadStore(prefs);
-  assert.equal(fallback.get().softwareCursor, false);
-  fallback.setSoftwareCursor(true);
-  assert.equal(prefs.get("airhand.softwareCursor"), "1", "没有 Rust 命令时退回 prefs.json");
-  const saved: boolean[] = [];
-  const app = loadStore(prefs, {
-    __AIRHAND_SOFTWARE_CURSOR__: true,
-    api: { async saveSoftwareCursor(on: boolean) { saved.push(on); } },
-  });
-  assert.equal(app.get().softwareCursor, true, "启动时读取 Rust 注入的偏好");
-  const refreshed: number[] = [];
-  for (const id of [1, 2]) {
-    app.add({ id, kind: "desktop", setVisible() {}, setForeground() {}, refreshCursor() { refreshed.push(id); } });
+test("只有 Windows 桌面版默认全屏时自行绘制光标，并尊重显式配置", () => {
+  const desktop = (OS: string, override?: boolean | null) =>
+    loadStore(new Map(), { OS, api: { kind: "desktop" }, __AIRHAND_SOFTWARE_CURSOR__: override });
+  assert.equal(desktop("win").get().softwareCursor, "fullscreen");
+  assert.equal(desktop("mac").get().softwareCursor, false);
+  assert.equal(desktop("linux").get().softwareCursor, false);
+  assert.equal(desktop("win", false).get().softwareCursor, false);
+  assert.equal(desktop("win", true).get().softwareCursor, true);
+  assert.equal(desktop("mac", true).get().softwareCursor, true);
+});
+
+test("切换窗口全屏时同步刷新当前会话，不等下一帧或远端光标", () => {
+  const st = loadStore(new Map(), { OS: "win", api: { kind: "desktop" } });
+  const refreshed: unknown[] = [];
+  for (const id of ["a", "b"]) {
+    st.add({ id, kind: "desktop", setVisible() {}, setForeground() {}, refreshCursor() { refreshed.push([id, st.get().immersive]); } });
   }
-  app.setSoftwareCursor(false);
-  app.setSoftwareCursor(false);
-  assert.deepEqual(refreshed, [1, 2]);
-  assert.deepEqual(saved, [false]);
-  assert.equal(app.get().softwareCursor, false);
+  st.setImmersive(true);
+  st.setImmersive(false);
+  assert.deepEqual(refreshed, [["b", true], ["b", false]]);
 });
 test("系统快捷键默认仅全屏，窗口接管只属于当前连接，不能操作时也不占用本机快捷键", () => {
   const h = sessionHarness();
@@ -1388,7 +1389,7 @@ function storeHarness(api: object = {}) {
     api, sameDevice, decoderSupport,
     DEFAULT_PRESET: "balanced", TOOLBAR_EDGES: [], ENHANCE_LEVELS: [], SCROLL_STYLES: [],
     // 这个 fork 的 store 从账号服务读默认地址，本机偏好从 prefs.ts 读
-    baseUrl: () => "", getPref: () => null, setPref: () => {},
+    baseUrl: () => "", getPref: () => null, setPref: () => {}, OS: "linux",
   });
 }
 
@@ -1722,22 +1723,39 @@ test("光标画在画面里（对方拖动、缩放窗口）：默认照样显�
   assert.deepEqual(hidden, [false, false, false, false], "一直没有改发相对移动");
 });
 
-test("软件光标只替换自动和桌面模式的本机指针，主窗口和独立窗口一起生效，不要求对方画光标", () => {
+test("软件光标按主窗口和独立窗口各自的全屏状态切换，只替换自动和桌面模式的本机指针", () => {
   const { session: s, store, calls } = sessionHarness();
   const rendered: any[] = [];
   const input = (name: string) => ({
     mode: "auto", relative: false,
     cursor: { set(shape: string, software: boolean) { rendered.push([name, shape, software]); } },
   });
-  Object.assign(s, { input: input("main"), hostPlatform: "mac", cursorVisible: true });
-  s.popouts.set("B", { input: input("B") });
-  const check = (shape: string, software: boolean) => {
+  Object.assign(s, { input: input("main"), state: "live", hostPlatform: "mac", cursorVisible: true });
+  const popout = { fullscreen: false };
+  s.popouts.set("B", { input: input("B"), popout });
+  const check = (shape: string, main: boolean, other = main) => {
     s.refreshCursor();
-    assert.deepEqual(rendered.splice(0), [["main", shape, software], ["B", shape, software]]);
+    assert.deepEqual(rendered.splice(0), [["main", shape, main], ["B", shape, other]]);
   };
+  store.softwareCursor = "fullscreen";
+  store.immersive = false;
+  check("default", false);
+  store.immersive = true;
+  check("default", true, false);
+  popout.fullscreen = true;
+  check("default", true);
+  store.immersive = false;
+  check("default", false, true);
+  store.softwareCursor = false;
   check("default", false);
   store.softwareCursor = true;
   check("default", true);
+  s.annotating = true;
+  check("default", false);
+  s.annotating = false;
+  s.hostPlatform = "android";
+  check("default", false);
+  s.hostPlatform = "mac";
   assert.equal(s.effectiveSettings().drawCursor, undefined);
   s.cursorInFrame = true;
   store.localCursor = false;
@@ -1757,6 +1775,31 @@ test("软件光标只替换自动和桌面模式的本机指针，主窗口和�
   s.mode = "viewOnly";
   check("default", false);
   assert.deepEqual(calls, []);
+});
+
+test("后台会话断开或重连时，独立窗口不等主画面重新挂载就停用软件光标", async () => {
+  for (const retry of [false, true]) {
+    const h = sessionHarness(async () => granted);
+    const s = h.create("desktop", undefined, { mouse: "desktop" });
+    await s.start();
+    h.event(windowsHello);
+    s.setVisible(false);
+    const p = fakePopout(1280, 720);
+    p.fullscreen = true;
+    s.attachPopout("B", p);
+    const other = s.popouts.get("B").input;
+    const rendered: unknown[] = [];
+    other.cursor.set = (shape: unknown, software: boolean) => rendered.push([shape, software]);
+    h.store.softwareCursor = "fullscreen";
+    h.store.localCursor = false;
+    s.cursorInFrame = true;
+    s.refreshCursor();
+    assert.deepEqual(rendered.at(-1), ["none", true]);
+    h.event({ type: "closed", reason: { kind: retry ? "serverLost" : "kicked" }, retry });
+    assert.equal(other.interactive, false);
+    assert.deepEqual(rendered.at(-1), ["default", false]);
+    s.dispose();
+  }
 });
 
 test("手柄：对方说了能不能接、正在查看并可以操作时才交给这个会话；能接时发，接不了时按下按钮说一声为什么；震动交给手柄", () => {
@@ -2008,6 +2051,78 @@ const primary = { width: 0, height: 0, scale: 0, follow: false };
 const custom = { width: 2560, height: 1440, scale: 150, follow: false };
 const displayReport = (state: string, settings = primary) => ({
   type: "virtualDisplay", status: { settings, state, width: 1920, height: 1080, scale: 125 },
+});
+
+const twoDisplays = [
+  { position: "left", settings: custom },
+  { position: "right", settings: { ...custom, width: 1080, height: 1920, scale: 100 } },
+];
+const layoutReport = (state: string, monitors: typeof twoDisplays = []) => ({
+  type: "virtualLayout", status: { monitors, state, actual: [] },
+});
+
+test("虚拟屏布局需要独占普通桌面，早到的能力只恢复一次，不重放旧单屏设置", async () => {
+  const h = sessionHarness();
+  const s = h.create("desktop", undefined, { virtualDisplay: custom, virtualLayout: twoDisplays });
+  const sent = () => h.calls.filter(c => c[0] === "virtualLayout" || c[0] === "virtualDisplay");
+  const opening = s.start();
+  h.event(windowsHello);
+  h.event(layoutReport("shared"));
+  h.event(displayReport("shared"));
+  h.resolve();
+  await opening;
+  s.configureVirtualLayout([]);
+  assert.deepEqual(sent(), []);
+  h.event(layoutReport("prepared"));
+  h.event(displayReport("prepared"));
+  h.event(layoutReport("applying", twoDisplays));
+  h.event({ type: "virtualDisplay", status: null });
+  h.event(layoutReport("ready", twoDisplays));
+  h.event(layoutReport("scaleFailed", twoDisplays));
+  assert.deepEqual(sent(), [["virtualLayout", 7, twoDisplays]]);
+  h.event({ type: "closed", retry: true, reason: { kind: "serverLost" } });
+  assert.equal(s.virtualLayout, null);
+  const reconnect = s.start();
+  h.event(layoutReport("ready", twoDisplays));
+  h.resolve();
+  await reconnect;
+  h.event(windowsHello);
+  assert.equal(sent().length, 1);
+  const patches: object[] = [];
+  s.onDisplaySettingsChange = (p: object) => patches.push(plain(p));
+  s.configureVirtualLayout([]);
+  assert.deepEqual(patches, [{ virtualLayout: [] }]);
+  h.event(layoutReport("prepared"));
+  h.event(displayReport("prepared"));
+  assert.deepEqual(sent().slice(1), [["virtualLayout", 7, []], ["virtualDisplay", 7, custom]]);
+});
+
+test("旧端、仅观看、错误的布局和已撤回的能力都不能主动建屏，单屏跟随不打断多屏", async () => {
+  const h = sessionHarness(async () => granted);
+  const s = h.create("desktop", undefined, { virtualDisplay: { ...custom, follow: true } });
+  s.setForeground(true);
+  await s.start();
+  h.event(windowsHello);
+  h.event(displayReport("prepared"));
+  s.configureVirtualLayout(twoDisplays);
+  h.event(layoutReport("prepared"));
+  const old = h.screenChanged!;
+  s.configureVirtualLayout([...twoDisplays, ...twoDisplays, ...twoDisplays]);
+  s.configureVirtualLayout([{ ...twoDisplays[0], settings: { ...custom, follow: true } }]);
+  s.configureVirtualLayout([{ ...twoDisplays[0], settings: primary }]);
+  s.configureVirtualLayout([{ ...twoDisplays[0], settings: { ...custom, width: 8192, height: 4320 } }, twoDisplays[1]]);
+  assert.equal(h.calls.some(c => c[0] === "virtualLayout"), false);
+  s.configureVirtualLayout(twoDisplays);
+  old(custom);
+  h.event(layoutReport("ready", twoDisplays));
+  h.event({ type: "virtualLayout", status: null });
+  s.configureVirtualLayout([]);
+  h.event({ type: "viewOnly", on: true, locked: true });
+  h.event(layoutReport("prepared"));
+  s.configureVirtualLayout(twoDisplays);
+  assert.equal(s.virtualLayout, null);
+  assert.deepEqual(h.calls.filter(c => c[0] === "virtualLayout" || c[0] === "virtualDisplay"),
+    [["virtualLayout", 7, twoDisplays]]);
 });
 
 test("只记住用户应用的虚拟屏请求，重连等能力和独占权限，恢复一次，不用读回值覆盖", async () => {
