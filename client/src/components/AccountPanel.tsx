@@ -3,6 +3,7 @@
 // 这是主页上唯一的设备列表——这个 fork 去掉了官方的「我的设备」（本机记录），
 // 换台电脑也能看到同样的列表，配对码在连接时才从服务器取。
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { BUILTIN_BASE, baseUrl, type AccountDevice } from "../lib/account";
 import type { DevicePresence } from "../lib/api";
 import {
@@ -256,11 +257,7 @@ function DeviceRow({
 
   const openMenu = (x: number, y: number) => {
     openedAt.current = Date.now();
-    // 菜单宽 200、六个选项高约 250：贴着指针往左 / 往上收，别超出窗口
-    onMenu(
-      Math.max(8, Math.min(x, window.innerWidth - 208)),
-      Math.max(8, Math.min(y, window.innerHeight - 260)),
-    );
+    onMenu(x, y);
   };
 
   useEffect(() => cancelHold, []);
@@ -356,6 +353,20 @@ function DeviceMenu({
   onPin: () => void;
 }) {
   const t = useT();
+  const box = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState({ x, y });
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const margin = 8;
+    const rect = el.getBoundingClientRect();
+    setPosition({
+      x: Math.max(margin, Math.min(x, window.innerWidth - rect.width - margin)),
+      y: Math.max(margin, Math.min(y, window.innerHeight - rect.height - margin)),
+    });
+  }, [x, y]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -366,7 +377,7 @@ function DeviceMenu({
     };
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div
       className="ctx-overlay"
       onClick={onClose}
@@ -376,8 +387,9 @@ function DeviceMenu({
       }}
     >
       <div
+        ref={box}
         className="ctx-menu mode-menu"
-        style={{ left: x, top: y }}
+        style={{ left: position.x, top: position.y }}
         onClick={(e) => e.stopPropagation()}
         role="menu"
         aria-label={t("account.modes")}
@@ -406,7 +418,8 @@ function DeviceMenu({
           {pinned ? t("account.unpin") : t("account.pin")}
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
