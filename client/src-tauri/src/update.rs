@@ -23,6 +23,8 @@ pub struct Release {
     pub id: u64,
     pub version: String,
     pub build: u64,
+    #[serde(default)]
+    pub build_id: String,
     pub filename: String,
     pub size: u64,
     pub sha256: String,
@@ -85,17 +87,25 @@ fn client() -> Result<reqwest::Client> {
 
 /// 查策略和新版：一次请求拿全（服务端 `/release/check`，永远 200）
 #[tauri::command]
-pub async fn update_check(base: String, current: String) -> Result<CheckResult, String> {
-    check(&base, platform(), &current).await.map_err(|e| format!("{e:#}"))
+pub async fn update_check(
+    base: String,
+    current: String,
+    build_id: String,
+) -> Result<CheckResult, String> {
+    check(&base, platform(), &current, &build_id).await.map_err(|e| format!("{e:#}"))
 }
 
-async fn check(base: &str, platform: &str, current: &str) -> Result<CheckResult> {
-    let url = format!(
+async fn check(base: &str, platform: &str, current: &str, build_id: &str) -> Result<CheckResult> {
+    let mut url = format!(
         "{}/release/check?platform={}&channel=stable&current={}",
         base.trim_end_matches('/'),
         urlencode(platform),
         urlencode(current),
     );
+    if !build_id.is_empty() {
+        url.push_str("&build_id=");
+        url.push_str(&urlencode(build_id));
+    }
     let res = client()?
         .get(&url)
         .send()

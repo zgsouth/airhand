@@ -34,11 +34,11 @@ AirHand 的账号 + 设备目录服务（内网自用版）：固定账号密码
 | DELETE | `/device?device_uuid=` | Bearer | 删除设备（可选，清理脏数据用） |
 | GET | `/healthz` | 否 | 健康检查，返回 `{ok,version}` |
 | GET | `/release/apps` | 否 | 发布应用列表：`id/slug/name/summary/platforms/default_platform` 等；默认应用是 `airhand`，另内置 CutUtils `cututils` 和右键助手 `rightmate` |
-| GET | `/release/latest?app=&platform=&channel=&current=` | 否 | 有没有新版：返回该应用的那条发布（含 `app_slug/version/size/sha256/notes/path`），已是最新返回 204。`app` 省略时默认 `airhand` |
-| GET | `/release/check?app=&platform=&channel=&current=` | 否 | 一次拿全该应用的 `{policy, force, release}`。policy = `auto_check / min_version`（只在启动时查，没有间隔）。`app` 省略时默认 `airhand` |
+| GET | `/release/latest?app=&platform=&channel=&current=&build_id=` | 否 | 有没有新版：返回该应用的发布（含 `app_slug/version/build_id/size/sha256/notes/path`），已是最新返回 204。语义版本相同但 `build_id` 不同也返回新包；`app` 省略时默认 `airhand` |
+| GET | `/release/check?app=&platform=&channel=&current=&build_id=` | 否 | 一次拿全该应用的 `{policy, force, release}`。policy = `auto_check / min_version`；版本号相同时按 `build_id` 判断包内容是否变化。`app` 省略时默认 `airhand` |
 | GET | `/release/:id/download` | 否 | 下载安装包，支持 Range（断点续传）；可附 `?app=` 校验应用归属 |
-| POST | `/release/publish/macos` | 上传凭证 | Airhand 兼容接口：上传 macOS `.dmg` 并立即发布。请求头 `Authorization: Bearer <Airhand 发布凭证>`，multipart `file`、`version`，可选 `channel/notes/mandatory`。同一版本重传覆盖旧记录，供 `scripts/build-macos.sh` 自动发布 |
-| POST | `/release/publish/:app/:platform` | 绑定该应用和平台的上传凭证 | 通用脚本发布：multipart `file`、`version`，可选 `channel/notes/mandatory`；立即发布并覆盖同一应用+平台+通道+版本号的旧记录。平台不限于预置列表，来源地址不限制 |
+| POST | `/release/publish/macos` | 上传凭证 | Airhand 兼容接口：上传 macOS `.dmg` 并立即发布。multipart `file`、`version`，可选 `build_id/channel/notes/mandatory`。同一版本重传覆盖旧记录，供 `scripts/build-macos.sh` 自动发布 |
+| POST | `/release/publish/:app/:platform` | 绑定该应用和平台的上传凭证 | 通用脚本发布：multipart `file`、`version`，可选 `build_id/channel/notes/mandatory`；立即发布并覆盖同一应用+平台+通道+版本号的旧记录。平台不限于预置列表，来源地址不限制 |
 | GET | `/admin` | 登录后 | Vue 3 管理台：登录后顶部切「设备管理 / 通知下发 / 发布管理 / 更新策略 / 软件管理」，`/` 会跳到它 |
 | GET | `/admin/release-apps` | Bearer | 发布应用列表及版本统计 |
 | POST | `/admin/release-apps` | Bearer | 新增发布应用：`{name, slug?}`；slug 留空按名称生成，重复返回 409 |
@@ -159,7 +159,7 @@ curl -s -X POST http://127.0.0.1:8080/admin/notifications \
 ```bash
 cd account-api
 ./build-image.sh                 # 用 package.json 里的版本
-./build-image.sh --bump 0.5.2    # 先把版本号改成 0.5.2（package.json / lock / server.js 三处）再构建
+./build-image.sh --bump 0.5.3    # 先把版本号改成 0.5.3（package.json / lock / server.js 三处）再构建
 ./build-image.sh --arch arm64    # 给 ARM NAS 打
 ```
 
@@ -176,9 +176,9 @@ cd account-api
 # --provenance=false --sbom=false 很重要：否则会带上 attestation manifest，
 # 老版本 Docker 的 docker load 会认为这是多架构索引而报错
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t account-api:0.5.2 --load .
+  -t account-api:0.5.3 --load .
 
-docker image inspect account-api:0.5.2 --format '{{.Architecture}}'   # 应为 amd64
+docker image inspect account-api:0.5.3 --format '{{.Architecture}}'   # 应为 amd64
 ```
 
 国内网络慢时加镜像源：`--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -196,12 +196,12 @@ Docker Desktop 现在默认启用 containerd 镜像存储，`docker save` 出来
 
 ```bash
 # Mac 上：先按上面构建，再导出 OCI 包
-docker save account-api:0.5.2 -o /tmp/oci.tar
+docker save account-api:0.5.3 -o /tmp/oci.tar
 
 # 转成 legacy 格式（用 skopeo 容器，不用本地装东西）
 docker run --rm -v /tmp:/work -w /work quay.io/skopeo/stable copy \
   --override-arch amd64 --override-os linux \
-  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.5.2
+  docker-archive:oci.tar docker-archive:account-api-amd64.tar:account-api:0.5.3
 ```
 
 NAS 上：
@@ -217,7 +217,7 @@ docker load -i account-api-amd64.tar.gz
 
 ## NAS 部署
 
-镜像导入后 tag 就是 `account-api:0.5.2`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
+镜像导入后 tag 就是 `account-api:0.5.3`，与 `docker-compose.yaml` 里的 `image:` 一致，直接：
 
 ```bash
 cp .env.example .env && vi .env      # 填 AUTH_PASSWORD / TOKEN_SECRET / DEVICE_SECRET / DB_*

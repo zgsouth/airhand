@@ -150,6 +150,7 @@ async function createSchema(db) {
       channel      VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'stable',
       version      VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
       build        BIGINT NOT NULL,
+      build_id     VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
       filename     VARCHAR(512) NOT NULL,
       \`stored\`     VARCHAR(512) NOT NULL,
       size         BIGINT UNSIGNED NOT NULL,
@@ -242,20 +243,24 @@ async function createSchema(db) {
 
   for (const sql of statements) await db.exec(sql);
 
-  const table = `${db.config.prefix}devices`;
+  await ensureColumn(db, 'devices', 'app_version', "VARCHAR(64) NOT NULL DEFAULT '' AFTER os");
+  await ensureColumn(db, 'releases', 'build_id', "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '' AFTER build");
+}
+
+async function ensureColumn(db, tableKey, columnName, definition) {
+  const table = `${db.config.prefix}${tableKey}`;
   const column = await db.get(`
     SELECT COUNT(*) AS count
     FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE()
       AND TABLE_NAME = ?
-      AND COLUMN_NAME = 'app_version'
-  `, [table]);
+      AND COLUMN_NAME = ?
+  `, [table, columnName]);
   if (Number(column?.count || 0) > 0) return;
   try {
-    await db.exec(`
-      ALTER TABLE ${db.tables.devices}
-      ADD COLUMN app_version VARCHAR(64) NOT NULL DEFAULT '' AFTER os
-    `);
+    await db.exec(
+      `ALTER TABLE ${db.tables[tableKey]} ADD COLUMN \`${columnName}\` ${definition}`,
+    );
   } catch (error) {
     // 两个实例同时启动时，另一个实例可能已经补上这一列。
     if (error?.code !== 'ER_DUP_FIELDNAME') throw error;

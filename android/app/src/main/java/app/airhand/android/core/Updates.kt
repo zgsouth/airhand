@@ -32,6 +32,7 @@ object Updates {
         val id: Long,
         val version: String,
         val build: Int,
+        val buildId: String,
         val filename: String,
         val size: Long,
         val sha256: String,
@@ -44,11 +45,13 @@ object Updates {
     private const val READ_TIMEOUT_MS = 60_000
 
     /** 查一次：策略、是否强制、有没有新版（服务端 `/release/check`，永远 200） */
-    suspend fun check(base: String, current: String): CheckResult = withContext(Dispatchers.IO) {
+    suspend fun check(base: String, current: String, buildId: String): CheckResult = withContext(Dispatchers.IO) {
         val b = base.trim().trimEnd('/')
         if (b.isEmpty()) throw IOException("还没配置账号服务地址")
         val q = URLEncoder.encode(current, "UTF-8")
-        val conn = (URL("$b/release/check?platform=android&channel=stable&current=$q").openConnection() as HttpURLConnection).apply {
+        val qb = URLEncoder.encode(buildId.trim(), "UTF-8")
+        val buildQuery = if (buildId.isBlank()) "" else "&build_id=$qb"
+        val conn = (URL("$b/release/check?platform=android&channel=stable&current=$q$buildQuery").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
@@ -76,6 +79,7 @@ object Updates {
                         id = it.optLong("id"),
                         version = it.optString("version"),
                         build = it.optInt("build"),
+                        buildId = it.optString("build_id"),
                         filename = it.optString("filename"),
                         size = it.optLong("size"),
                         sha256 = it.optString("sha256"),
@@ -95,6 +99,9 @@ object Updates {
     private fun prefs(context: Context) = context.getSharedPreferences("airhand.updates", Context.MODE_PRIVATE)
 
     /** 用户点过「忽略此版本」的版本号：同一个版本不再弹窗，设置里还能手动装 */
+    fun releaseKey(release: Release): String =
+        if (release.buildId.isBlank()) release.version else "${release.version}@${release.buildId}"
+
     fun ignoredVersion(context: Context): String? = prefs(context).getString("ignored", null)
 
     fun setIgnoredVersion(context: Context, version: String?) {

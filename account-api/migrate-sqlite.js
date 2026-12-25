@@ -163,6 +163,7 @@ async function main() {
           channel: String(row.channel || 'stable'),
           version: String(row.version || ''),
           build: Number(row.build || 0),
+          build_id: String(cols.has('build_id') ? row.build_id || '' : ''),
           filename: String(row.filename || ''),
           stored: String(row.stored || ''),
           size: Number(row.size || 0),
@@ -174,8 +175,8 @@ async function main() {
           published_at: row.published_at == null ? null : Number(row.published_at),
         }));
         await insertRows(tx, T.releases, [
-          'id', 'app_id', 'platform', 'channel', 'version', 'build', 'filename',
-          'stored', 'size', 'sha256', 'notes', 'mandatory', 'published',
+          'id', 'app_id', 'platform', 'channel', 'version', 'build', 'build_id',
+          'filename', 'stored', 'size', 'sha256', 'notes', 'mandatory', 'published',
           'created_at', 'published_at',
         ], rows);
       }

@@ -6,7 +6,7 @@ const { openDatabase } = require('./db');
 const { asyncRoutes } = require('./async-routes');
 
 // ---------- 配置 ----------
-const VERSION = '0.5.2';
+const VERSION = '0.5.3';
 const PORT = Number(process.env.PORT || 8080);
 const AUTH_USERNAME = process.env.AUTH_USERNAME;
 const AUTH_PASSWORD = process.env.AUTH_PASSWORD;

@@ -55,6 +55,8 @@ concurrency:
 env:
   AIRHAND_SERVER: ${{ vars.AIRHAND_SERVER }}
   AIRHAND_SERVER_FP: ${{ vars.AIRHAND_SERVER_FP }}
+  # 每次 Actions 运行都生成新的内容标识；语义版本不变时更新器靠它识别新包
+  AIRHAND_BUILD_ID: ${{ github.run_id }}-${{ github.sha }}
   CARGO_TERM_COLOR: always
   # macOS / iOS 用的 Xcode（xcode-27 机器上装着的版本之一），和开发时用的一致
   XCODE_VERSION: "27.2"

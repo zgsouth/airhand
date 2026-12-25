@@ -422,6 +422,17 @@ else
   step "跳过同步（--no-pull），当前 $(git rev-parse --short HEAD)"
 fi
 
+# 内容构建标识：版本号不变时，更新器也用它判断包内容有没有变化。
+# GitHub CI 会注入 run_id-sha；本脚本默认用当前提交，工作区脏时加时间避免重复。
+if [ -z "${AIRHAND_BUILD_ID:-}" ]; then
+  BUILD_ID="$(git rev-parse --short=12 HEAD 2>/dev/null || true)"
+  [ -n "$BUILD_ID" ] || BUILD_ID="local-$(date +%s)"
+  if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+    BUILD_ID="${BUILD_ID}-dirty-$(date +%s)"
+  fi
+  export AIRHAND_BUILD_ID="$BUILD_ID"
+fi
+
 # ---------- 依赖与桌面版（只有 MACOS=1 才做；--ios 只打 iOS） ----------
 APP=""
 DMG=""
@@ -565,6 +576,7 @@ else
       -H "Authorization: Bearer $REL_TOKEN" \
       -F "file=@$DMG;filename=$DMG_NAME;type=application/octet-stream" \
       -F "version=$VER" \
+      -F "build_id=$AIRHAND_BUILD_ID" \
       -F "channel=$REL_CHANNEL" \
       -F "notes=$REL_NOTES" \
       -F "mandatory=$REL_MANDATORY" \

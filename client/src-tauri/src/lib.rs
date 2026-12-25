@@ -818,6 +818,7 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
 #[serde(rename_all = "camelCase")]
 struct AppInfo {
     version: &'static str,
+    build_id: &'static str,
     server: String,
     pinned: bool,
     hostname: String,
@@ -829,6 +830,7 @@ struct AppInfo {
 fn app_info() -> AppInfo {
     AppInfo {
         version: config::VERSION,
+        build_id: config::BUILD_ID,
         server: config::link().server.clone(),
         pinned: config::pinned(),
         hostname: sysinfo::host_identity().0,

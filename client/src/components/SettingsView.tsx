@@ -9,7 +9,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, toProblem, type HostState, type PrivacyChange, type Problem, type Relay, type ServerConfig } from "../lib/api";
 import { baseUrl } from "../lib/account";
-import { checkNow, clearIgnored, downloadNow, installNow, useUpdate } from "../lib/update";
+import { checkNow, clearIgnored, downloadNow, installNow, isIgnored, useUpdate } from "../lib/update";
 import { hostAction, trackAppearanceSave } from "../lib/actions";
 import { useT, type MsgKey } from "../lib/i18n";
 import { problemText } from "../lib/messages";
@@ -1060,7 +1060,7 @@ function UpdatesPage() {
   const base = baseUrl();
   const busy = u.phase === "checking" || u.phase === "downloading";
   const pct = u.progress && u.progress.total > 0 ? Math.min(100, Math.floor((u.progress.received * 100) / u.progress.total)) : 0;
-  const ignoredThis = !!u.release && u.release.version === u.ignored;
+  const ignoredThis = isIgnored();
 
   const status =
     u.phase === "checking"

@@ -119,6 +119,14 @@ function buildNumber(raw) {
   return n > 0 && n < 2_147_483_647 ? n : null;
 }
 
+/** 构建 ID 只用于判断“同版本内容是否变了”，不参与版本大小排序 */
+function cleanBuildId(raw) {
+  return String(firstValue(raw) ?? '')
+    .trim()
+    .replace(/[^A-Za-z0-9._:-]/g, '')
+    .slice(0, 128);
+}
+
 function humanSize(n) {
   if (n > 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
   if (n > 1024) return `${(n / 1024).toFixed(0)} KB`;
@@ -301,6 +309,7 @@ module.exports = async function registerReleases(app, { db, authMiddleware, requ
     channel: r.channel,
     version: r.version,
     build: Number(r.build),
+    build_id: r.build_id || '',
     filename: r.filename,
     size: Number(r.size),
     sha256: r.sha256,
@@ -429,11 +438,17 @@ module.exports = async function registerReleases(app, { db, authMiddleware, requ
     if (currentRaw && current === null) {
       return res.status(400).json({ error: `看不懂的版本号: ${currentRaw}` });
     }
-    const row = await db.get(`
+    const currentBuildId = cleanBuildId(req.query.build_id ?? req.query.buildId);
+    const latest = await db.get(`
       ${releaseSelect}
-      WHERE r.app_id = ? AND r.platform = ? AND r.channel = ? AND r.published = 1 AND r.build > ?
-      ORDER BY r.build DESC LIMIT 1
-    `, [found.app.id, platform, channel, current]);
+      WHERE r.app_id = ? AND r.platform = ? AND r.channel = ? AND r.published = 1
+      ORDER BY r.build DESC, r.published_at DESC, r.id DESC LIMIT 1
+    `, [found.app.id, platform, channel]);
+    const sameVersionDifferentBuild =
+      !!latest && latest.build_id && latest.build_id !== currentBuildId;
+    const row = latest && latest.build > current
+      ? latest
+      : (latest && latest.build === current && sameVersionDifferentBuild ? latest : null);
     if (!row) return res.sendStatus(204);
     res.json(rowJson(row));
   });
@@ -467,6 +482,7 @@ module.exports = async function registerReleases(app, { db, authMiddleware, requ
     if (currentRaw && current === null) {
       return res.status(400).json({ error: `看不懂的版本号: ${currentRaw}` });
     }
+    const currentBuildId = cleanBuildId(req.query.build_id ?? req.query.buildId);
     const policy = await policyOf(found.app.id, platform);
     const minBuild = policy.min_version ? buildNumber(policy.min_version) : null;
     // 这个应用 + 平台上最新的一条已发布版本（不管比不比当前新）
@@ -479,7 +495,14 @@ module.exports = async function registerReleases(app, { db, authMiddleware, requ
     const force =
       current !== null && minBuild !== null && current < minBuild
       && !!latest && Number(latest.build) >= minBuild;
-    const row = current !== null && latest && Number(latest.build) > current ? latest : null;
+    const sameVersionDifferentBuild =
+      !!latest && latest.build_id && latest.build_id !== currentBuildId;
+    const newerVersion = current !== null && latest && Number(latest.build) > current;
+    const sameVersionUpdate = current !== null
+      && latest
+      && Number(latest.build) === current
+      && sameVersionDifferentBuild;
+    const row = newerVersion || sameVersionUpdate ? latest : null;
     res.json({ policy, force, release: row ? rowJson(row) : null });
   });
 
@@ -654,6 +677,7 @@ module.exports = async function registerReleases(app, { db, authMiddleware, requ
       }
       const notes = String(req.body.notes || '').slice(0, 8000);
       const mandatory = req.body.mandatory === '1' || req.body.mandatory === 'true' ? 1 : 0;
+      const buildId = cleanBuildId(req.body.build_id ?? req.body.buildId);
       const sha256 = await sha256File(tmp);
       const now = Date.now();
 
@@ -678,11 +702,11 @@ module.exports = async function registerReleases(app, { db, authMiddleware, requ
         }
         await db.run(`
           UPDATE ${T.releases}
-          SET filename = ?, \`stored\` = ?, size = ?, sha256 = ?, notes = ?, mandatory = ?,
+          SET build_id = ?, filename = ?, \`stored\` = ?, size = ?, sha256 = ?, notes = ?, mandatory = ?,
               published = ?, published_at = ?
           WHERE id = ?
         `, [
-          filename, stored, req.file.size, sha256, notes, mandatory,
+          buildId, filename, stored, req.file.size, sha256, notes, mandatory,
           publish ? 1 : old.published,
           publish ? now : old.published_at,
           id,
@@ -690,10 +714,10 @@ module.exports = async function registerReleases(app, { db, authMiddleware, requ
       } else {
         const info = await db.run(`
           INSERT INTO ${T.releases}
-            (app_id, platform, channel, version, build, filename, \`stored\`, size, sha256, notes, mandatory, published, created_at, published_at)
-          VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
+            (app_id, platform, channel, version, build, build_id, filename, \`stored\`, size, sha256, notes, mandatory, published, created_at, published_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
         `, [
-          appRow.id, platform, channel, version, build, filename,
+          appRow.id, platform, channel, version, build, buildId, filename,
           req.file.size, sha256, notes, mandatory, publish ? 1 : 0, now, publish ? now : null,
         ]);
         id = info.insertId;
@@ -718,6 +742,7 @@ module.exports = async function registerReleases(app, { db, authMiddleware, requ
         appRow.slug,
         platform,
         version,
+        buildId ? `build=${buildId}` : '',
         humanSize(req.file.size),
         sha256.slice(0, 12),
         publish ? '并发布' : '',

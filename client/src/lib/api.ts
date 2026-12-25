@@ -156,6 +156,8 @@ export type RemoteNotice =
 
 export interface AppInfo {
   version: string;
+  /** 本次构建的唯一标识；旧版本可能没有 */
+  buildId?: string;
   /** 中转服务器地址 */
   server: string;
   pinned: boolean;
@@ -815,6 +817,8 @@ export interface UpdateRelease {
   id: number;
   version: string;
   build: number;
+  /** 同版本重构建的内容标识 */
+  build_id: string;
   filename: string;
   size: number;
   sha256: string;
@@ -842,7 +846,7 @@ export interface UpdateCheck {
 /** 自建更新：查版本、下安装包、交给系统安装。只有桌面版有 */
 export interface Updates {
   /** 策略、是否强制、有没有新版，一次拿全 */
-  check(base: string, current: string): Promise<UpdateCheck>;
+  check(base: string, current: string, buildId: string): Promise<UpdateCheck>;
   /** 下载并校验 sha256，返回本地文件路径；进度通过 onProgress 回调 */
   download(base: string, release: UpdateRelease, onProgress: (received: number, total: number) => void): Promise<string>;
   /** Windows 拉起安装程序，macOS 打开 dmg */

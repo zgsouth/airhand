@@ -54,14 +54,16 @@ fun UpdatePrompts() {
     LaunchedEffect(Unit) {
         val b = base()
         if (b.isBlank()) return@LaunchedEffect
-        val r = runCatching { Updates.check(b, BuildConfig.VERSION_NAME) }.getOrNull() ?: return@LaunchedEffect
+        val r = runCatching {
+            Updates.check(b, BuildConfig.VERSION_NAME, BuildConfig.BUILD_ID)
+        }.getOrNull() ?: return@LaunchedEffect
         // 后台关了自动检查时只有「强制」才主动打扰
         if (r.force || (r.policy.autoCheck && r.release != null)) result = r
     }
 
     val r = result ?: return
     val release = r.release
-    if (!r.force && (release == null || release.version == ignored || dismissed)) return
+    if (!r.force && (release == null || Updates.releaseKey(release) == ignored || dismissed)) return
 
     fun startUpdate() {
         if (release == null || busy) return
@@ -128,8 +130,9 @@ fun UpdatePrompts() {
                         enabled = !busy,
                         onClick = {
                             release?.let {
-                                Updates.setIgnoredVersion(ctx, it.version)
-                                ignored = it.version
+                                val key = Updates.releaseKey(it)
+                                Updates.setIgnoredVersion(ctx, key)
+                                ignored = key
                             }
                             dismissed = true
                         },

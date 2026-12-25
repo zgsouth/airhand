@@ -255,6 +255,7 @@ test('release apps isolate versions, policies, downloads and upload tokens', {
   assert.equal(anonymousPublish.status, 401);
   const publishForm = new FormData();
   publishForm.append('version', '1.0.1');
+  publishForm.append('build_id', 'mytool-build-2');
   publishForm.append('channel', 'stable');
   publishForm.append('notes', 'published from loopback');
   publishForm.append('mandatory', '0');
@@ -267,6 +268,44 @@ test('release apps isolate versions, policies, downloads and upload tokens', {
   assert.equal(publishedFromAnySource.status, 200);
   assert.equal(publishedFromAnySource.body.published, true);
   assert.equal(publishedFromAnySource.body.version, '1.0.1');
+  assert.equal(publishedFromAnySource.body.build_id, 'mytool-build-2');
+
+  const sameVersionOldBuild = await request(
+    base,
+    '/release/check?app=my-tool&platform=macos&channel=stable&current=1.0.1&build_id=mytool-build-1',
+  );
+  assert.equal(sameVersionOldBuild.status, 200);
+  assert.equal(sameVersionOldBuild.body.release.id, publishedFromAnySource.body.id);
+  assert.equal(sameVersionOldBuild.body.release.build_id, 'mytool-build-2');
+
+  const sameVersionCurrentBuild = await request(
+    base,
+    '/release/check?app=my-tool&platform=macos&channel=stable&current=1.0.1&build_id=mytool-build-2',
+  );
+  assert.equal(sameVersionCurrentBuild.status, 200);
+  assert.equal(sameVersionCurrentBuild.body.release, null);
+
+  // 老客户端不传 build_id：服务端仍返回带构建标识的包，装一次后就能按新逻辑判断。
+  const sameVersionLegacyClient = await request(
+    base,
+    '/release/check?app=my-tool&platform=macos&channel=stable&current=1.0.1',
+  );
+  assert.equal(sameVersionLegacyClient.status, 200);
+  assert.equal(sameVersionLegacyClient.body.release.id, publishedFromAnySource.body.id);
+
+  const sameVersionLatestOldBuild = await request(
+    base,
+    '/release/latest?app=my-tool&platform=macos&current=1.0.1&build_id=mytool-build-1',
+  );
+  assert.equal(sameVersionLatestOldBuild.status, 200);
+  assert.equal(sameVersionLatestOldBuild.body.id, publishedFromAnySource.body.id);
+
+  const sameVersionLatestCurrentBuild = await request(
+    base,
+    '/release/latest?app=my-tool&platform=macos&current=1.0.1&build_id=mytool-build-2',
+  );
+  assert.equal(sameVersionLatestCurrentBuild.status, 204);
+
   const wrongPlatformPublish = await request(base, '/release/publish/my-tool/windows', {
     method: 'POST',
     token: myToolToken.body.token,

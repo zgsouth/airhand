@@ -41,6 +41,10 @@ function writeIgnored(version: string | null) {
   else removePref(IGNORED_KEY);
 }
 
+function releaseKey(release: UpdateRelease): string {
+  return release.build_id ? `${release.version}@${release.build_id}` : release.version;
+}
+
 const initial: UpdateSnapshot = {
   phase: "idle",
   release: null,
@@ -85,15 +89,16 @@ export async function checkNow(): Promise<void> {
   if (snapshot.phase === "checking" || snapshot.phase === "downloading") return;
   set({ phase: "checking", error: null });
   try {
-    const current = (await api.appInfo()).version;
-    const result = await api.updates.check(base, current);
+    const info = await api.appInfo();
+    const result = await api.updates.check(base, info.version, info.buildId ?? "");
     const release = result.release;
     const ignored = readIgnored();
+    const ignoredRelease = release ? releaseKey(release) === ignored : false;
     // 自动检查发现新版、而且这个版本没被「忽略此版本」过，才弹窗；
     // 关掉自动检查时只留在设置页里，不主动提示。强制更新不看忽略列表。
     const prompt =
       !!release &&
-      (result.force || (result.policy.auto_check && release.version !== ignored));
+      (result.force || (result.policy.auto_check && !ignoredRelease));
     set({
       policy: result.policy,
       force: result.force,
@@ -160,10 +165,11 @@ export function dismissPrompt(): void {
  * 但「设置 → 更新」里照样能看到、能手动装。出了更新的版本会重新弹。
  */
 export function ignoreThisVersion(): void {
-  const version = snapshot.release?.version ?? null;
-  if (!version) return;
-  writeIgnored(version);
-  set({ ignored: version, prompt: false });
+  const release = snapshot.release;
+  if (!release) return;
+  const key = releaseKey(release);
+  writeIgnored(key);
+  set({ ignored: key, prompt: false });
 }
 
 /** 取消忽略：下次启动又会提示这个版本 */
@@ -174,7 +180,7 @@ export function clearIgnored(): void {
 
 /** 这次被忽略的版本要不要在界面上提示（弹窗、标题栏的小点） */
 export function isIgnored(): boolean {
-  return !!snapshot.release && snapshot.release.version === snapshot.ignored;
+  return !!snapshot.release && releaseKey(snapshot.release) === snapshot.ignored;
 }
 
 /** 后台关掉了自动检查：界面上的「自动检查」就显示关，只保留手动 */

@@ -43,8 +43,11 @@ run {
 
 // 账号服务（account-api）地址：CI 用 AIRHAND_ACCOUNT_API 注入，登录卡片里也能手改
 val defaultAccountApi = setting("airhand.accountApi", "AIRHAND_ACCOUNT_API") ?: ""
+// 构建内容标识：CI 每次运行都不同，版本号不变时更新器也靠它判断有没有换内容
+val buildId = setting("airhand.buildId", "AIRHAND_BUILD_ID") ?: ""
 // 编译进 BuildConfig 的值：去掉可能带进来的引号（buildConfigField 自己会包一层）
 val accountApiValue = defaultAccountApi.trim().replace("\"", "")
+val buildIdValue = buildId.trim().replace("\"", "")
 
 // 编译哪些 ABI 的 Rust 库：默认手机 / 电视常见的三种；调试时可以只编一种（-Pairhand.abis=x86_64）
 val rustAbis = (setting("airhand.abis", "AIRHAND_ABIS") ?: "arm64-v8a,armeabi-v7a,x86_64")
@@ -69,6 +72,7 @@ android {
         buildConfigField("String", "DEFAULT_SERVER", "\"${defaultServer.replace("\"", "")}\"")
         buildConfigField("String", "DEFAULT_SERVER_FP", "\"${defaultFingerprint.trim()}\"")
         buildConfigField("String", "ACCOUNT_API", "\"$accountApiValue\"")
+        buildConfigField("String", "BUILD_ID", "\"$buildIdValue\"")
         ndk { abiFilters += rustAbis }
     }
 

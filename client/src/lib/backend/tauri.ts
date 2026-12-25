@@ -32,7 +32,8 @@ function unlistenLater(p: Promise<UnlistenFn>): () => void {
 
 /** 自建更新：下载和校验都在 Rust 里做（见 src-tauri/src/update.rs），进度用事件回传 */
 const updates = {
-  check: (base: string, current: string) => invoke<UpdateCheck>("update_check", { base, current }),
+  check: (base: string, current: string, buildId: string) =>
+    invoke<UpdateCheck>("update_check", { base, current, buildId }),
   download: async (
     base: string,
     release: UpdateRelease,

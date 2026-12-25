@@ -85,6 +85,12 @@ const fn fingerprint_is_valid(s: &str) -> bool {
 /// 产品版本
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// 构建内容标识：CI 用运行编号 + 提交生成，同版本重新构建也能判断内容是否变化
+pub const BUILD_ID: &str = match option_env!("AIRHAND_BUILD_ID") {
+    Some(value) => value,
+    None => "",
+};
+
 /// 配置文件名
 #[cfg_attr(test, allow(dead_code))]
 pub const FILE_NAME: &str = "config.toml";

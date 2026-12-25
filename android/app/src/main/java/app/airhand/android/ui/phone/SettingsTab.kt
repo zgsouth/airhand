@@ -586,7 +586,7 @@ private fun UpdateRow(ctx: Context, scope: kotlinx.coroutines.CoroutineScope) {
         busy = true
         status = ctx.getString(R.string.update_checking)
         scope.launch {
-            val r = runCatching { Updates.check(base, BuildConfig.VERSION_NAME) }
+            val r = runCatching { Updates.check(base, BuildConfig.VERSION_NAME, BuildConfig.BUILD_ID) }
             r.onSuccess { found ->
                 val newest = found.release
                 if (newest == null) {

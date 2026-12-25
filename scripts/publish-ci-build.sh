@@ -219,12 +219,14 @@ RUN_CONCLUSION="$(printf '%s' "$RUN_JSON" | json_str conclusion)"
 RUN_SHA="$(printf '%s' "$RUN_JSON" | json_str headSha)"
 RUN_BRANCH="$(printf '%s' "$RUN_JSON" | json_str headBranch)"
 RUN_URL="$(printf '%s' "$RUN_JSON" | json_str url)"
+BUILD_ID="${RUN_ID}-${RUN_SHA}"
 
 [ "$RUN_STATUS" = "completed" ] && [ "$RUN_CONCLUSION" = "success" ] \
   || die "run $RUN_ID 还没成功完成（$RUN_STATUS / $RUN_CONCLUSION）"
 
 say "仓库：$REPO"
 say "运行：#$RUN_ID（$RUN_BRANCH，${RUN_SHA:0:7}）"
+say "构建 ID：$BUILD_ID"
 say "地址：$RUN_URL"
 say "通道：$CHANNEL"
 if [ "$DRY_RUN" = 1 ]; then
@@ -284,9 +286,9 @@ platform_version() {
   esac
 }
 
-published_version() {
+published_release() {
   local platform="$1"
-  local res err code version
+  local res err code
   res="$(mktemp)"
   err="$(mktemp)"
   if ! code="$(curl -sS --connect-timeout 5 --max-time 20 -o "$res" -w '%{http_code}' \
@@ -301,7 +303,7 @@ published_version() {
     rm -f "$res" "$err"
     die "查询 $platform 已发布版本失败：HTTP $code"
   fi
-  if ! version="$(node -e '
+  if ! PUBLISHED_VERSION="$(node -e '
     const fs = require("node:fs");
     const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
     process.stdout.write(String(d.release?.version || ""));
@@ -309,8 +311,15 @@ published_version() {
     rm -f "$res" "$err"
     die "account-api 返回的 $platform 版本信息看不懂"
   fi
+  if ! PUBLISHED_BUILD_ID="$(node -e '
+    const fs = require("node:fs");
+    const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    process.stdout.write(String(d.release?.build_id || ""));
+  ' "$res")"; then
+    rm -f "$res" "$err"
+    die "account-api 返回的 $platform 构建标识看不懂"
+  fi
   rm -f "$res" "$err"
-  printf '%s' "$version"
 }
 
 find_one_file() {
@@ -336,6 +345,7 @@ upload_release() {
       -H "Authorization: Bearer $REL_TOKEN" \
       -F "file=@$file;filename=$upload_name;type=application/octet-stream" \
       --form-string "version=$version" \
+      --form-string "build_id=$BUILD_ID" \
       --form-string "channel=$CHANNEL" \
       --form-string "notes=$REL_NOTES" \
       --form-string "mandatory=$MANDATORY" \
@@ -401,17 +411,29 @@ for platform in "${PLATFORMS[@]}"; do
     die "$platform：构建版本号不合法：$version"
   fi
 
-  published="$(published_version "$platform")"
+  PUBLISHED_VERSION=""
+  PUBLISHED_BUILD_ID=""
+  published_release "$platform"
+  published="$PUBLISHED_VERSION"
   if [ -n "$published" ]; then
     if ! published_num="$(build_number "$published")"; then
       die "$platform：account-api 已发布版本号不合法：$published"
     fi
-    if [ "$built_num" -le "$published_num" ]; then
-      say "  $platform：构建 $version <= 已发布 $published，跳过"
+    if [ "$built_num" -lt "$published_num" ]; then
+      say "  $platform：构建 $version < 已发布 $published，跳过"
       SKIPPED=$((SKIPPED + 1))
       continue
     fi
-    say "  $platform：构建 $version > 已发布 $published，需要发布"
+    if [ "$built_num" -eq "$published_num" ] && [ "$PUBLISHED_BUILD_ID" = "$BUILD_ID" ]; then
+      say "  $platform：构建 $version 的标识与已发布相同，跳过"
+      SKIPPED=$((SKIPPED + 1))
+      continue
+    fi
+    if [ "$built_num" -eq "$published_num" ]; then
+      say "  $platform：版本同为 $version，但构建标识不同，需要发布"
+    else
+      say "  $platform：构建 $version > 已发布 $published，需要发布"
+    fi
   else
     say "  $platform：本地还没有已发布版本，需要发布 $version"
   fi
