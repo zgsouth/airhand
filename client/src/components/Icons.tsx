@@ -33,6 +33,12 @@ export const IconLock = (p: P) => base(p, <>
   <rect x="4" y="10" width="16" height="12" rx="2.5" /><path d="M7 10V7a5 5 0 1 1 10 0v3" />
 </>);
 export const IconMore = (p: P) => base(p, <path strokeWidth="3" d="M4 12h.01m7.99 0h.01m7.99 0h.01" />);
+export const IconPin = (p: P) =>
+  base(p, <>
+    <path d="M12 17v5" />
+    <path d="M5 17h14" />
+    <path d="m7 17 1-7-2-3h12l-2 3 1 7" />
+  </>);
 
 export const IconEye = (p: P) =>
   base(p, <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>);

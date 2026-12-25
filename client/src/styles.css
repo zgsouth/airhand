@@ -3520,6 +3520,169 @@ body > .software-cursor {
   color: var(--text-3);
 }
 
+.account-device-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 8px;
+  padding: 9px 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+
+.account-device-card:hover {
+  background: var(--surface-2);
+  border-color: var(--border-2);
+}
+
+.account-device-card.disabled {
+  opacity: 0.65;
+}
+
+.account-device-card.pinned {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+}
+
+.account-device-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 2px 3px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-device-main:disabled {
+  cursor: default;
+}
+
+.account-device-main:focus-visible,
+.account-device-pin:focus-visible,
+.account-device-action:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.account-device-card .avatar {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--sunken);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.account-device-card .device-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.account-device-card .device-name {
+  font-size: 14px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-device-card .device-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.account-device-pin {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.account-device-pin:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.account-device-pin.on {
+  background: var(--sunken);
+  color: var(--primary);
+}
+
+.account-device-actions {
+  flex: 1 0 100%;
+  display: flex;
+  gap: 4px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+
+.account-device-action {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 31px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--sunken);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.account-device-action:hover:not(:disabled) {
+  border-color: var(--border-2);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.account-device-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.account-device-action svg {
+  flex-shrink: 0;
+}
+
+.account-device-action span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .section-tools {
   display: flex;
   align-items: center;
